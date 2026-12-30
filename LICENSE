@@ -1,0 +1,110 @@
+InVRAM Labs Free Local / Source-Available & Binary License (Non-Converting)
+
+Copyright (c) 2026 InVRAM Labs / Christopher J. H. Christensen. All rights reserved.
+
+License Identifier: LicenseRef-InVRAM-Free-Local-Source-Available
+Patent Notice: Patent Pending (no Apache-2.0 or MIT patent grant).
+
+================================================================================
+
+1. Scope of Covered Software
+
+This License governs the source code, build scripts, embedded offline web
+dashboard, documentation, and official compiled binary releases of InVRAM
+Switchboard ("Switchboard", including the `switchboard` and `invram-switchboard`
+gateway router, node agent, transport manager, and embedded offline UI)
+distributed by InVRAM Labs ("Licensor").
+
+2. Free Non-Converting Copyright Grant (Local, Personal, Research & Internal Use)
+
+Subject to the conditions and exclusions in this License, Licensor grants you a
+worldwide, non-exclusive, royalty-free, non-transferable, non-sublicensable
+copyright license to:
+
+  (a) download, inspect, audit, and compile the Switchboard source code;
+  (b) modify the Switchboard source code strictly for your own personal, local,
+      educational, academic, research, evaluation, or internal workstation and
+      private-fleet use;
+  (c) run official compiled binaries or your locally compiled builds of
+      Switchboard on personal workstations, home labs, and internal corporate
+      development or evaluation machines; and
+  (d) submit bug reports, patches, and pull requests to Licensor's repository.
+
+Any copy or permitted modification of the source code or binaries must retain
+this License file, the copyright notice, and the Patent Notice intact.
+
+3. Explicit Exclusions & Commercial Restrictions
+
+  (a) No License to Native Inference Engine or Model Formats:
+      This License applies SOLELY to the InVRAM Switchboard outer shell (router,
+      node agent, transport layer, and embedded UI). It does NOT cover and
+      grants NO rights to `invram-run`, `libinvram_engine`, native inference
+      engine binaries, precompiled GPU kernel archives (`cubin/`), or `.g8d`
+      quantized model files, which are distributed and licensed separately under
+      the InVRAM Labs Free Local / Commercial Binary License
+      (`LicenseRef-InVRAM-Free-Local-Commercial-Binary`).
+
+  (b) Commercial Hosting, Resale & Competing Redistribution Prohibited:
+      Without a separate written commercial license from InVRAM Labs, you may
+      NOT use, package, white-label, or redistribute Switchboard (in source or
+      binary form) to:
+        (i)   operate a commercial hosted multi-tenant Model-as-a-Service (MaaS),
+              public inference API, or paid cloud-resale platform; or
+        (ii)  bundle, embed, or redistribute Switchboard as part of a competing
+              commercial inference runtime, gateway product, or paid software
+              offering.
+
+      For commercial production, enterprise fleet, OEM, or hosted licensing
+      inquiries, contact:
+        Email:   enterprise@invram.ai
+        Website: https://invram.ai
+
+4. No Patent Grant (Patent Pending)
+
+This License is a copyright license only. NOTHING IN THIS LICENSE GRANTS,
+DIRECTLY OR BY IMPLICATION, ESTOPPEL, OR OTHERWISE, ANY LICENSE OR RIGHT UNDER
+ANY PATENT, PATENT APPLICATION, OR OTHER PROPRIETARY RIGHTS OF INVRAM LABS OR
+ITS CONTRIBUTORS. In particular, there is NO Apache-2.0, MIT, or implied patent
+grant. Technologies associated with InVRAM Labs runtimes, orchestration, and
+serving formats are Patent Pending.
+
+5. Perpetually Non-Converting
+
+This License is perpetually non-converting. It does NOT automatically convert at
+any future date to Apache-2.0, MIT, BSD, GPL, or any other open-source license.
+Any future relicensing requires an explicit written instrument signed by
+InVRAM Labs.
+
+6. Contributions
+
+If you submit a pull request, patch, or other contribution to Licensor for
+inclusion in Switchboard, you grant Licensor a perpetual, worldwide,
+irrevocable, royalty-free license to use, reproduce, modify, distribute, and
+commercialize your contribution as part of InVRAM Labs products.
+
+7. Third-Party Dependencies
+
+Switchboard compiles against third-party open-source Rust crates declared in
+`Cargo.toml`. Each third-party crate remains governed by its own upstream
+license terms.
+
+8. Disclaimer of Warranty & Limitation of Liability
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT.
+
+IN NO EVENT SHALL INVRAM LABS, CHRISTOPHER J. H. CHRISTENSEN, OR CONTRIBUTORS
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; GPU HARDWARE DAMAGE; OR
+BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+
+9. Termination
+
+Your rights under this License terminate automatically without notice if you
+breach any material term or restriction herein. Upon termination, you must cease
+all unauthorized use and distribution of the Software.

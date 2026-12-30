@@ -1,0 +1,20 @@
+[package]
+name = "switchboard-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Shared wire schemas, CLI flag builders, security guards, and provider contracts for InVRAM Switchboard"
+
+[dependencies]
+async-trait = { workspace = true }
+getrandom = { workspace = true }
+hex = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

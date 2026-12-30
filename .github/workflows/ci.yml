@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-3os:
+    name: Rust Check, Clippy & Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check workspace compilation
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Run Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run workspace test suite
+        run: cargo test --workspace --locked
+
+  linux-purity-and-ui:
+    name: Linux Binary Purity, Zero-C-Build & Embedded UI Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js for UI syntax check
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Enforce zero C-build-script crates in Cargo.lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          for forbidden in '"cc"' '"cmake"' '"ring"' '"aws-lc-sys"' '"openssl-sys"'; do
+            if grep -Fq "name = ${forbidden}" Cargo.lock; then
+              echo "ERROR: Forbidden C-build-script crate ${forbidden} found in Cargo.lock"
+              exit 1
+            fi
+          done
+          echo "Cargo.lock zero-C-build-script check passed."
+
+      - name: Validate embedded ui/index.html script syntax with node --check
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("ui/index.html", "utf8");
+            const matches = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
+            if (matches.length === 0) {
+              console.error("ERROR: No inline <script> block found in ui/index.html");
+              process.exit(1);
+            }
+            matches.forEach((m, idx) => {
+              fs.writeFileSync(`/tmp/switchboard_ui_script_${idx}.js`, m[1], "utf8");
+            });
+            console.log(`Extracted ${matches.length} script block(s) from ui/index.html`);
+          '
+          for f in /tmp/switchboard_ui_script_*.js; do
+            node --check "$f"
+          done
+          echo "Embedded UI JavaScript syntax check passed."
+
+      - name: Build stripped Linux release binaries
+        run: cargo build --release --locked --bin switchboard --bin invram-switchboard
+
+      - name: Verify zero-Python ldd linkage and <= 8 MiB stripped binary size
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bin in target/release/switchboard target/release/invram-switchboard; do
+            size_bytes=$(stat -c '%s' "$bin")
+            echo "${bin}: ${size_bytes} bytes"
+            if [ "$size_bytes" -gt 8388608 ]; then
+              echo "ERROR: ${bin} exceeds 8 MiB limit (${size_bytes} bytes)"
+              exit 1
+            fi
+            ldd_out=$(ldd "$bin")
+            echo "$ldd_out"
+            if echo "$ldd_out" | grep -iE 'python|libssl|libcrypto|libcurl|node' >/dev/null; then
+              echo "ERROR: Unexpected dynamic library linkage in ${bin}"
+              exit 1
+            fi
+          done
+          ./target/release/switchboard --version
+          ./target/release/invram-switchboard version
+          echo "Linux binary purity check passed."

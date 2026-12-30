@@ -1,0 +1,6 @@
+/target/
+*.token
+agent.token
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,100 @@
+[workspace]
+members = [
+    ".",
+    "crates/switchboard-core",
+    "crates/switchboard-gateway",
+    "crates/switchboard-agent",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-InVRAM-Free-Local-Source-Available"
+homepage = "https://invram.ai"
+repository = "https://github.com/invram-labs/invram-switchboard"
+
+[workspace.dependencies]
+switchboard-core = { path = "crates/switchboard-core" }
+switchboard-gateway = { path = "crates/switchboard-gateway" }
+switchboard-agent = { path = "crates/switchboard-agent" }
+
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "sync", "time", "fs", "io-util", "signal"] }
+axum = { version = "0.7", features = ["json", "tokio", "http1"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+futures-util = "0.3"
+tokio-stream = { version = "0.1", features = ["sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+thiserror = "2"
+async-trait = "0.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+parking_lot = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+getrandom = "0.2"
+uuid = { version = "1", features = ["v4", "serde"] }
+libloading = "0.8"
+libc = "0.2"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_Security",
+] }
+tempfile = "3"
+
+[package]
+name = "invram-switchboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "InVRAM Switchboard - Pure Native Rust Local and Multi-Node AI Router, Node Agent, and Offline Control Panel"
+
+[lib]
+name = "invram_switchboard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "switchboard"
+path = "src/main.rs"
+
+[[bin]]
+name = "invram-switchboard"
+path = "src/main.rs"
+
+[dependencies]
+switchboard-core = { workspace = true }
+switchboard-gateway = { workspace = true }
+switchboard-agent = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
+tempfile = { workspace = true }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

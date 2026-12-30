@@ -1,0 +1,246 @@
+name: Check release candidate
+
+# This workflow cannot create a tag, change a draft or publish a release.
+# Only publish the same verified draft manually after the separate release review.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify the approved draft or compile test builds
+        required: true
+        type: choice
+        options: [verify-draft, build-only]
+        default: verify-draft
+      draft_id:
+        description: Numeric GitHub draft release ID for verification
+        type: string
+      approved_commit:
+        description: Full source commit SHA from the approved inventory
+        type: string
+      approved_manifest_sha256:
+        description: SHA-256 of SHA256SUMS.txt from the independent approval record
+        type: string
+
+      approved_notes_sha256:
+        description: SHA-256 of the exact approved release body as UTF-8, including line endings
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    if: inputs.mode == 'build-only'
+    name: Test build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            ext: ""
+            cross_aarch64: false
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            ext: ""
+            cross_aarch64: true
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            ext: ""
+            cross_aarch64: false
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            ext: ""
+            cross_aarch64: false
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            ext: ".exe"
+            cross_aarch64: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain and target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Install Linux aarch64 cross-linker
+        if: matrix.cross_aarch64
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Build release binaries (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          set -euo pipefail
+          CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+          export RUSTFLAGS="--remap-path-prefix=${HOME}=/cargo-home --remap-path-prefix=${CARGO_DIR}=/cargo-home --remap-path-prefix=${GITHUB_WORKSPACE}=/src"
+          cargo build --release --locked --target "${{ matrix.target }}" --bin switchboard --bin invram-switchboard
+
+      - name: Build release binaries (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cargoDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/cargo-home --remap-path-prefix=$($cargoDir)=/cargo-home --remap-path-prefix=$($env:GITHUB_WORKSPACE)=/src"
+          cargo build --release --locked --target "${{ matrix.target }}" --bin switchboard --bin invram-switchboard
+
+      - name: Verify Linux x86_64 zero-Python linkage and remapped paths
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bin in "target/${{ matrix.target }}/release/switchboard" "target/${{ matrix.target }}/release/invram-switchboard"; do
+            ldd_out=$(ldd "$bin")
+            echo "$ldd_out"
+            if echo "$ldd_out" | grep -iE 'python|libssl|libcrypto|libcurl|node' >/dev/null; then
+              echo "ERROR: Unexpected dynamic library linkage in ${bin}"
+              exit 1
+            fi
+            if strings "$bin" | grep -F "${HOME}" >/dev/null; then
+              echo "ERROR: Unremapped host home path found in ${bin}"
+              exit 1
+            fi
+            if strings "$bin" | grep -F "${GITHUB_WORKSPACE}" >/dev/null; then
+              echo "ERROR: Unremapped workspace path found in ${bin}"
+              exit 1
+            fi
+          done
+
+      - name: Package Unix release tarball
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          fi
+          PKG_DIR="invram-switchboard-${TAG}-${{ matrix.target }}"
+          mkdir -p "dist/${PKG_DIR}"
+          cp "target/${{ matrix.target }}/release/switchboard" "dist/${PKG_DIR}/switchboard"
+          cp "target/${{ matrix.target }}/release/invram-switchboard" "dist/${PKG_DIR}/invram-switchboard"
+          cp LICENSE README.md "dist/${PKG_DIR}/"
+          chmod +x "dist/${PKG_DIR}/switchboard" "dist/${PKG_DIR}/invram-switchboard"
+          tar -C dist -czf "dist/${PKG_DIR}.tar.gz" "${PKG_DIR}"
+
+      - name: Package Windows experimental release zip
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          if (-not $tag.StartsWith("v")) {
+            $verLine = (Get-Content Cargo.toml | Where-Object { $_ -match '^version\s*=' } | Select-Object -First 1)
+            $ver = ($verLine -split '"')[1]
+            $tag = "v$ver"
+          }
+          $pkgDir = "invram-switchboard-$tag-${{ matrix.target }}"
+          $stage = Join-Path "dist" $pkgDir
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\switchboard.exe" (Join-Path $stage "switchboard.exe")
+          Copy-Item "target\${{ matrix.target }}\release\invram-switchboard.exe" (Join-Path $stage "invram-switchboard.exe")
+          Copy-Item "LICENSE" (Join-Path $stage "LICENSE")
+          Copy-Item "README.md" (Join-Path $stage "README.md")
+          $zipPath = Join-Path "dist" "$pkgDir.zip"
+          Compress-Archive -Path $stage -DestinationPath $zipPath -Force
+
+      - name: Upload test build for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-build-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  verify-draft:
+    if: inputs.mode == 'verify-draft'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Match the exact draft to the approved source, release notes and five assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.draft_id }}
+          APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          APPROVED_MANIFEST: ${{ inputs.approved_manifest_sha256 }}
+          APPROVED_NOTES: ${{ inputs.approved_notes_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import hashlib, json, os, re, subprocess, tomllib
+          from pathlib import Path
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(endpoint, *args):
+              return subprocess.check_output(["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + endpoint, *args])
+
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+
+          commit, expected, rid = (os.environ[k] for k in ("APPROVED_COMMIT", "APPROVED_MANIFEST", "RELEASE_ID"))
+          notes_digest = os.environ.get("APPROVED_NOTES", "")
+          require(re.fullmatch("[0-9a-f]{64}", notes_digest), "Missing or invalid release notes digest")
+          require(re.fullmatch("[0-9a-f]{40}", commit) and commit == os.environ["GITHUB_SHA"], "Run on the approved commit")
+          require(re.fullmatch("[0-9a-f]{64}", expected) and re.fullmatch("[0-9]+", rid), "Missing or invalid approval inputs")
+          require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == commit, "Checkout mismatch")
+          tag = "v" + tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+          release = json.loads(api("/releases/" + rid))
+          require(release["draft"] and release["tag_name"] == tag and release["target_commitish"] == commit,
+                  "Release is not the approved draft and commit")
+          notes = release.get("body") or ""
+          require(sha(notes.encode("utf-8")) == notes_digest, "Draft notes differ from the approved text")
+          require("Experimental — cross-compiled, untested on live Windows GPU hardware" in notes,
+                  "Missing Windows experimental warning")
+          refs = json.loads(api("/git/matching-refs/tags/" + tag))
+          require(all(r["ref"] != "refs/tags/" + tag or r["object"]["sha"] == commit for r in refs), "Tag points elsewhere")
+          names = {"LICENSE", "README.md", "SHA256SUMS.txt",
+                   f"invram-switchboard-{tag}-linux-x86_64.tar.gz",
+                   f"invram-switchboard-{tag}-win64-x86_64-experimental.zip"}
+          assets = json.loads(api("/releases/" + rid + "/assets?per_page=100"))
+          require(len(assets) == len(names) and {a["name"] for a in assets} == names, "Unexpected release inventory")
+          files = {}
+          for asset in assets:
+              require(asset["state"] == "uploaded", "Incomplete upload")
+              data = api("/releases/assets/" + str(asset["id"]), "-H", "Accept: application/octet-stream")
+              require(asset["digest"] == "sha256:" + sha(data), "GitHub digest mismatch")
+              files[asset["name"]] = data
+          manifest = files.pop("SHA256SUMS.txt")
+          require(sha(manifest) == expected, "Manifest differs from the approved digest")
+          lines = manifest.decode("ascii").splitlines()
+          require(sorted(lines) == sorted(sha(data) + "  " + name for name, data in files.items()), "Asset checksum mismatch")
+          for name in ("LICENSE", "README.md"):
+              require(files[name] == Path(name).read_bytes(), "Source file mismatch for " + name)
+          print("Verified draft", rid, tag, commit, expected, notes_digest)
+          print("Separate review and written authorization are required before manual publication.")
+          PYTHON
