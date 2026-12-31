@@ -3992,7 +3992,7 @@
           <span class="brand-wordmark">INVRAM</span>
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-product">Switchboard</span>
-          <span id="version-pill" class="badge badge-slate tabular">v0.1.0</span>
+          <span id="version-pill" class="badge badge-slate tabular">v0.1.1</span>
         </div>
         <div id="brand-tagline" class="brand-tagline">One place to run, manage, and switch all your local AI models. Connect your apps once. Use every GPU you own.</div>
       </div>
@@ -6522,7 +6522,7 @@
                 last_heartbeat_ms: now,
                 status: {
                   node_id: 'local',
-                  version: '0.1.0',
+                  version: '0.1.1',
                   host: { os: 'linux', arch: 'x86_64', hostname: 'workstation', cpu_cores: 16, ram_total_mib: 65536, ram_free_mib: 44120 },
                   gpus: [
                     { index: 0, name: 'NVIDIA GeForce RTX 4090', total_vram_mib: 24576, used_vram_mib: 11240, free_vram_mib: 13336, temperature_c: 48, power_watts: 62.0, util_pct: 18, is_unified_memory: false }
@@ -6598,7 +6598,7 @@
                 last_heartbeat_ms: now,
                 status: {
                   node_id: 'lab-rig',
-                  version: '0.1.0',
+                  version: '0.1.1',
                   host: { os: 'linux', arch: 'x86_64', hostname: 'lab-rig', cpu_cores: 12, ram_total_mib: 32768, ram_free_mib: 22100 },
                   gpus: [
                     { index: 0, name: 'NVIDIA GeForce RTX 3060 12 GB', total_vram_mib: 12288, used_vram_mib: 4120, free_vram_mib: 8168, temperature_c: 44, power_watts: 32.0, util_pct: 12, is_unified_memory: false },
@@ -7247,7 +7247,7 @@
           label.textContent = gpus
             ? 'Connected · ' + gpus + (gpus === 1 ? ' GPU detected' : ' GPUs detected')
             : 'Connected · No GPUs detected';
-          var v = state.health.version || '0.1.0';
+          var v = state.health.version || '0.1.1';
           ver.textContent = v.charAt(0) === 'v' ? v : ('v' + v);
           offlineBanner.hidden = true;
           if (bgReadyBadge) bgReadyBadge.hidden = workers !== 0 || !gpus;
@@ -15066,8 +15066,8 @@
         if (state.sampleMode) {
           var sampleManifest = {
             switchboard_audit: {
-              current_version: '0.1.0',
-              latest_version: '0.1.0',
+              current_version: '0.1.1',
+              latest_version: '0.1.1',
               update_available: false,
               release_url: 'https://invram.ai',
               sha256_sums: {},

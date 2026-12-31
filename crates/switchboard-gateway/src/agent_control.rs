@@ -2611,7 +2611,7 @@ fn action_schema_descriptors() -> Value {
                     "gpus": {
                         "type": "array",
                         "items": { "type": "integer", "minimum": 0 },
-                        "description": "Optional list of 2..=16 GPU indices to pool on the same single workstation (node_id) (also accepts comma-separated string like \"0,1\"). Strictly single-workstation intra-node pooling; zero cross-node model sharding."
+                        "description": "Choose 2 to 16 GPU indices on the same single workstation (node_id). A comma-separated string such as \"0,1\" is also accepted. Native .g8d pooling requires --devices in invram-run --help. Otherwise, choose one GPU for .g8d."
                     },
                     "max_seq_len": {
                         "oneOf": [
@@ -2646,7 +2646,7 @@ fn action_schema_descriptors() -> Value {
                     "gpus": {
                         "type": "array",
                         "items": { "type": "integer", "minimum": 0 },
-                        "description": "Optional list of 2..=16 GPU indices to pool on the same single workstation (node_id) (also accepts comma-separated string like \"0,1\") for llama.cpp (GGUF), local vLLM, Ollama, or forward-compatible invram-run v0.3.3+. Strictly single-workstation intra-node pooling; zero cross-node model sharding."
+                        "description": "Choose 2 to 16 GPU indices on the same single workstation (node_id). A comma-separated string such as \"0,1\" is also accepted. Native .g8d pooling requires --devices in invram-run --help. Otherwise, choose one GPU for .g8d."
                     },
                     "max_seq_len": {
                         "oneOf": [
@@ -3058,7 +3058,7 @@ pub fn mcp_tool_definitions() -> Value {
                     "gpus": {
                         "type": "array",
                         "items": { "type": "integer", "minimum": 0 },
-                        "description": "Optional list of 2..=16 GPU indices to pool on the same single workstation (node_id). Strictly single-workstation intra-node pooling; zero cross-node model sharding."
+                        "description": "Choose 2 to 16 GPU indices on the same single workstation (node_id). Native .g8d pooling requires --devices in invram-run --help. Otherwise, choose one GPU for .g8d."
                     },
                     "max_seq_len": {
                         "oneOf": [
@@ -3117,7 +3117,7 @@ pub fn mcp_tool_definitions() -> Value {
                     "gpus": {
                         "type": "array",
                         "items": { "type": "integer", "minimum": 0 },
-                        "description": "Optional list of 2..=16 GPU indices to pool on the same single workstation (node_id) for llama.cpp (GGUF), local vLLM, Ollama, or forward-compatible invram-run v0.3.3+. Strictly single-workstation intra-node pooling; zero cross-node model sharding."
+                        "description": "Choose 2 to 16 GPU indices on the same single workstation (node_id). Native .g8d pooling requires --devices in invram-run --help. Otherwise, choose one GPU for .g8d."
                     },
                     "max_seq_len": {
                         "oneOf": [
@@ -3413,6 +3413,38 @@ mod tests {
             ProviderKind::Ollama
         );
         assert!(parse_provider_or_auto(Some("bogus"), None, "qwen3:8b").is_err());
+    }
+
+    #[test]
+    fn pooling_guidance_requires_the_native_devices_flag_in_both_schemas() {
+        for (items, schema, names) in [
+            (
+                action_schema_descriptors(),
+                "input_schema",
+                ["preflight", "load"],
+            ),
+            (
+                mcp_tool_definitions(),
+                "inputSchema",
+                ["switchboard_preflight_model", "switchboard_load_model"],
+            ),
+        ] {
+            for name in names {
+                let tool = items
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["name"] == name)
+                    .unwrap_or_else(|| panic!("missing {name}"));
+                let help = tool[schema]["properties"]["gpus"]["description"]
+                    .as_str()
+                    .unwrap();
+                assert!(help.contains("same single workstation"));
+                assert!(help.contains("--devices in invram-run --help"));
+                assert!(help.contains("choose one GPU"));
+                assert!(!help.contains("v0.3.3"));
+            }
+        }
     }
 
     #[test]

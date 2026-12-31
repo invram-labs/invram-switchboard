@@ -57,6 +57,9 @@ const MAX_DRAIN_TIMEOUT_SECS: u64 = 300;
 const STDERR_TAIL_LIMIT: usize = 32;
 const MULTI_GPU_HELP_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const MULTI_GPU_HELP_MAX_BYTES: u64 = 256 * 1024;
+const MULTI_GPU_HELP: &str = "Switchboard could not confirm --devices support in invram-run --help. \
+    Choose one GPU (--device N) for this .g8d pack, or use an invram-run build that lists \
+    --devices to pool GPUs on this workstation.";
 const MAX_SHARDED_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_COMPAT_G8D1_HEADER_BYTES: u64 = 33_554_432;
 const SHARDED_MANIFEST_FILENAMES: &[&str] = &[
@@ -258,8 +261,7 @@ impl InvramNativeProvider {
         *self.multi_gpu_probe_cache.lock() = None;
     }
 
-    /// Probe whether the resolved `invram-run` binary supports multi-GPU `--devices`
-    /// (`invram-run v0.3.3+`).
+    /// Probe whether the resolved `invram-run` binary advertises multi-GPU `--devices`.
     ///
     /// Runs `<invram-run> --help` with a strict 2-second timeout and caches the
     /// result keyed by `(canonical_path, file_len, modified_time)`.
@@ -365,7 +367,7 @@ impl InvramNativeProvider {
         if gpu_indices.len() > 1 && !self.supports_multi_gpu_devices() {
             return Err(DeployError::Other(SwitchboardError::InvalidFlag {
                 flag: "gpu_indices".to_string(),
-                reason: "Installed invram-run currently loads .g8d packs on a single GPU (--device N); single-workstation multi-GPU .g8d pooling (--devices 0,1) arrives in invram-run v0.3.3+, or use GGUF / Ollama / vLLM to pool across multiple GPUs today.".to_string(),
+                reason: MULTI_GPU_HELP.to_string(),
             }));
         }
 
@@ -1276,7 +1278,7 @@ impl InvramNativeProvider {
                 projected_total_mib,
                 projected_free_mib,
                 conflicting_worker_ids,
-                message: "Installed invram-run currently loads .g8d packs on a single GPU (--device N). Uncheck multi-GPU pooling for .g8d (arriving in invram-run v0.3.3+), or use GGUF / Ollama / vLLM to pool across multiple GPUs on this workstation today.".to_string(),
+                message: MULTI_GPU_HELP.to_string(),
             });
         }
 
@@ -2384,7 +2386,7 @@ mod tests {
         )
         .expect("provider");
 
-        // Pre-v0.3.3 binary: capability is false, pooled preflight is Red with guidance,
+        // Single-device binary: pooled preflight is Red with guidance,
         // and pooled prepare_deploy fails with 400 InvalidFlag (NOT 422).
         assert!(!provider.supports_multi_gpu_devices());
         let pf_old = provider
@@ -2398,7 +2400,9 @@ mod tests {
             .expect("old preflight");
         assert_eq!(pf_old.level, PreflightLevel::Red);
         assert_eq!(pf_old.gpu_indices, vec![0, 1]);
-        assert!(pf_old.message.contains("v0.3.3+"));
+        assert!(pf_old.message.contains("invram-run --help"));
+        assert!(pf_old.message.contains("--devices"));
+        assert!(pf_old.message.contains("Choose one GPU"));
 
         let deploy_old = provider.prepare_deploy(DeployRequest {
             provider: ProviderKind::InvramNative,
@@ -2418,11 +2422,11 @@ mod tests {
         });
         assert!(matches!(
             deploy_old,
-            Err(DeployError::Other(SwitchboardError::InvalidFlag { ref flag, .. }))
-            if flag == "gpu_indices"
+            Err(DeployError::Other(SwitchboardError::InvalidFlag { ref flag, ref reason }))
+            if flag == "gpu_indices" && reason == &pf_old.message
         ));
 
-        // Hot-switch to v0.3.3+ binary supporting `--devices`:
+        // Hot-switch to a binary supporting `--devices`:
         provider.set_configured_bin(Some(new_bin));
         assert!(provider.supports_multi_gpu_devices());
         let pf_new = provider

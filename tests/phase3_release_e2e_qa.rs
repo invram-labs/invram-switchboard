@@ -2231,8 +2231,10 @@ async fn qa_ord021_invram_native_forward_compatible_devices_gate() {
             .expect("v031 preflight");
         assert_eq!(pf_v031.level, PreflightLevel::Red);
         assert!(
-            pf_v031.message.contains("v0.3.3") || pf_v031.message.contains("--device"),
-            "v0.3.1 multi-GPU preflight must explain upgrade / alternatives: {}",
+            pf_v031.message.contains("--devices")
+                && pf_v031.message.contains("invram-run --help")
+                && !pf_v031.message.contains("v0.3.3"),
+            "single-GPU preflight must explain the required capability: {}",
             pf_v031.message
         );
 

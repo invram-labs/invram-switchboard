@@ -36,19 +36,19 @@ Connect your apps once. Run InVRAM, Ollama, llama.cpp, vLLM, and LM Studio side 
 
 ### 1. Run Switchboard
 
-The [v0.1.0 downloads](https://github.com/invram-labs/invram-switchboard/releases) cover **Linux x86_64** and **experimental Windows x64**. Download the archive for your computer and `SHA256SUMS.txt`. Compare the archive's SHA-256 with its entry before extracting it. If the values differ, discard the file.
+The [v0.1.1 downloads](https://github.com/invram-labs/invram-switchboard/releases) cover **Linux x86_64** and **experimental Windows x64**. Download the archive for your computer and `SHA256SUMS.txt`. Compare the archive's SHA-256 with its entry before extracting it. If the values differ, discard the file.
 
 #### Linux `x86_64`
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf invram-switchboard-v0.1.0-linux-x86_64.tar.gz
+tar -xzf invram-switchboard-v0.1.1-linux-x86_64.tar.gz
 ./switchboard
 ```
 
 #### Build from source on Linux or macOS
 
-Linux ARM64 (`aarch64`), Apple Silicon and Intel Mac users need a source build for v0.1.0. Install a current stable Rust toolchain and the system linker for your platform. The locked dependencies require Rust **1.89 or newer**. The Linux build was tested with **Rust 1.101.0**. Run these commands from the source checkout.
+Linux ARM64 (`aarch64`), Apple Silicon and Intel Mac users need a source build for v0.1.1. Install a current stable Rust toolchain and the system linker for your platform. The locked dependencies require Rust **1.89 or newer**. The Linux build was tested with **Rust 1.101.0**. Run these commands from the source checkout.
 
 ```bash
 rustc --version
@@ -61,8 +61,8 @@ cargo build --release --locked --bin switchboard
 > Switchboard compiles natively for Windows `x64` (`switchboard.exe`, including Win32 Job Object worker supervision, dynamic `nvml.dll` telemetry, and native OpenSSH/Tailscale support), but release archives have not yet been validated on a live physical Windows GPU workstation.
 
 ```powershell
-Get-FileHash invram-switchboard-v0.1.0-win64-x86_64-experimental.zip -Algorithm SHA256
-Expand-Archive invram-switchboard-v0.1.0-win64-x86_64-experimental.zip -DestinationPath .\switchboard
+Get-FileHash invram-switchboard-v0.1.1-win64-x86_64-experimental.zip -Algorithm SHA256
+Expand-Archive invram-switchboard-v0.1.1-win64-x86_64-experimental.zip -DestinationPath .\switchboard
 .\switchboard\switchboard.exe
 ```
 

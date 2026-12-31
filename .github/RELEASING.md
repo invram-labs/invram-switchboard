@@ -18,4 +18,6 @@ The verifier checks the release state, target commit, tag, notes, five uploaded 
 
 In **Actions → Check release → Run workflow**, select **verify-published**. Enter the same numeric release ID, commit and two digests. This check requires the live tag to point at the approved commit. It reads the source files from that commit even if the default branch has moved on.
 
-The **build-only** option produces test archives for inspection. It never publishes them.
+The **build-only** option produces test archives for inspection. Their names and enclosing folders identify the Rust target. They cannot be uploaded as approved release downloads.
+
+For a public draft, use the two separately reviewed, flat archives listed in the approved `SHA256SUMS.txt`. Each archive must contain both executables, `LICENSE`, `README.md` and `THIRD-PARTY-NOTICES.txt` at its root. Keep the `-experimental.zip` suffix on the Windows download. Upload the two archives, `LICENSE`, `README.md` and `SHA256SUMS.txt` unchanged.

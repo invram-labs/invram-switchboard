@@ -60,7 +60,7 @@ pub struct InvramRunConfig {
     pub model: PathBuf,
     /// CUDA GPU ordinal passed to `--device`.
     pub device: u32,
-    /// Optional multi-GPU device list passed to `--devices` when pooling 2+ GPUs (`invram-run v0.3.3+`).
+    /// Optional multi-GPU device list passed to `--devices` when the installed engine advertises that flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<u32>,
     /// Bind host (must be `"127.0.0.1"` for managed local workers).
