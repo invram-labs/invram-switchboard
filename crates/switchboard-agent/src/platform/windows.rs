@@ -28,6 +28,36 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use super::{parse_nvidia_smi_csv, PlatformBackendInfo};
 
+/// Detach a daemon without keeping its launcher's redirected pipes open.
+/// Windows can inherit the original stdio handles even when the child's own
+/// stdout and stderr have been redirected to a log file.
+pub fn configure_detached_process(cmd: &mut std::process::Command) -> std::io::Result<()> {
+    use std::io::{stderr, stdin, stdout};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{
+        SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
+
+    for handle in [
+        stdin().as_raw_handle(),
+        stdout().as_raw_handle(),
+        stderr().as_raw_handle(),
+    ] {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        // SAFETY: These handles are borrowed from the launcher's standard
+        // streams. Only the inherit bit changes. No handle is closed or stored.
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    // Command still duplicates the explicitly configured log file handles.
+    cmd.creation_flags(DETACHED_PROCESS);
+    Ok(())
+}
+
 const NVML_SUCCESS: c_int = 0;
 const NVML_TEMPERATURE_GPU: c_uint = 0;
 const BYTES_PER_MIB: u64 = 1024 * 1024;

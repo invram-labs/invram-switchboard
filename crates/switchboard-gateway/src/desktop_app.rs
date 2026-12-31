@@ -1099,8 +1099,9 @@ pub fn install_desktop_app(
 
     #[cfg(windows)]
     {
-        let create_shortcut = root_override.is_none() && !is_gui_app_suppressed();
-        install_windows_desktop_app_in_root(root_override, &resolved_exe, create_shortcut)?;
+        // Suppressed user-home installs returned above. An explicit root must
+        // get the full launcher under that root, including the Start Menu link.
+        install_windows_desktop_app_in_root(root_override, &resolved_exe, true)?;
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -1256,7 +1257,7 @@ pub(crate) fn install_windows_desktop_app_in_root(
         validate_no_control_chars("icon_path", &ico_str)?;
 
         // Static PowerShell script reading strictly from env vars (ZERO shell interpolation).
-        const PS_SCRIPT: &str = "$ws = New-Object -ComObject WScript.Shell; \
+        const PS_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; $ws = New-Object -ComObject WScript.Shell; \
             $sc = $ws.CreateShortcut($env:SW_LNK_PATH); \
             $sc.TargetPath = $env:SW_TARGET_PATH; \
             $sc.Arguments = 'app'; \
@@ -1273,9 +1274,11 @@ pub(crate) fn install_windows_desktop_app_in_root(
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
-            .status();
-        if let Err(err) = status {
-            tracing::debug!(error = %err, "failed to create Windows Start Menu shortcut");
+            .status()?;
+        if !status.success() || !lnk.is_file() {
+            return Err(SwitchboardError::Upstream(format!(
+                "Could not create the Windows Start Menu shortcut (PowerShell {status})"
+            )));
         }
     }
     #[cfg(not(windows))]
@@ -1843,12 +1846,7 @@ pub async fn ensure_background_daemon(
         cmd.process_group(0);
     }
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    }
+    switchboard_agent::platform::windows::configure_detached_process(&mut cmd)?;
 
     let mut child = cmd.spawn()?;
     let pid = child.id();
@@ -2203,12 +2201,7 @@ pub async fn ensure_background_agent(
         cmd.process_group(0);
     }
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    }
+    switchboard_agent::platform::windows::configure_detached_process(&mut cmd)?;
 
     let mut child = cmd.spawn()?;
     let pid = child.id();

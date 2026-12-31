@@ -4872,6 +4872,25 @@ async fn qa_ord025_desktop_app_assets_manifest_install_and_security() {
         let install_parsed: Value = serde_json::from_str(&install_stdout)
             .unwrap_or_else(|e| panic!("install-app non-JSON ({e}):\n{install_stdout}"));
 
+        #[cfg(windows)]
+        let windows_files = {
+            let dir = root_path.join("AppData/Local/InVRAM/Switchboard");
+            let exe = dir.join("invram-switchboard.exe");
+            let ico = dir.join("invram-switchboard.ico");
+            let link = root_path.join(
+                "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/InVRAM Switchboard.lnk",
+            );
+            assert!(exe.is_file() && ico.is_file(), "missing Windows app files");
+            let shortcut = fs::read(&link).expect("read isolated Start Menu shortcut");
+            assert!(shortcut.starts_with(&[0x4c, 0, 0, 0, 1, 0x14, 2, 0]));
+            assert_eq!(
+                Path::new(install_parsed["launcher_path"].as_str().unwrap()),
+                link
+            );
+            assert_eq!(Path::new(install_parsed["binary_path"].as_str().unwrap()), exe);
+            [exe, ico, link]
+        };
+
         // Verify Linux FreeDesktop install artifacts inside isolated tempdir root.
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -4980,6 +4999,11 @@ async fn qa_ord025_desktop_app_assets_manifest_install_and_security() {
             );
         }
 
+        #[cfg(windows)]
+        for path in windows_files {
+            assert!(!path.exists(), "uninstall left {}", path.display());
+        }
+
         (install_parsed, uninstall_parsed)
     })
     .await
@@ -5048,9 +5072,9 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
     let bin1 = bin.clone();
     let state1 = state_dir.clone();
     let prof1 = profiles_path.clone();
-    let (start1_elapsed, start1_stdout) = tokio::task::spawn_blocking(move || {
+    let (start1_elapsed, start1_stdout) = tokio::time::timeout(Duration::from_secs(15), async move {
         let started = Instant::now();
-        let output = Command::new(&bin1)
+        let output = tokio::process::Command::new(&bin1)
             .args([
                 "start",
                 "--host",
@@ -5067,7 +5091,9 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
             .env("SWITCHBOARD_STRICT_MODEL_DIRS", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard start #1");
         let elapsed = started.elapsed();
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -5080,7 +5106,7 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
         (elapsed, stdout)
     })
     .await
-    .expect("join start #1");
+    .expect("timed out waiting for start #1");
 
     assert!(
         start1_elapsed < Duration::from_secs(10),
@@ -5114,8 +5140,8 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
     let bin2 = bin.clone();
     let state2 = state_dir.clone();
     let prof2 = profiles_path.clone();
-    let start2_stdout = tokio::task::spawn_blocking(move || {
-        let output = Command::new(&bin2)
+    let start2_stdout = tokio::time::timeout(Duration::from_secs(15), async move {
+        let output = tokio::process::Command::new(&bin2)
             .args([
                 "start",
                 "--host",
@@ -5132,7 +5158,9 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
             .env("SWITCHBOARD_STRICT_MODEL_DIRS", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard start #2");
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -5144,7 +5172,7 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
         stdout
     })
     .await
-    .expect("join start #2");
+    .expect("timed out waiting for start #2");
 
     assert!(
         start2_stdout.contains("already running"),
@@ -5167,13 +5195,15 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
     // 3. `switchboard logs --lines 20` -> exit 0 and non-empty log output.
     let bin3 = bin.clone();
     let state3 = state_dir.clone();
-    let logs_stdout = tokio::task::spawn_blocking(move || {
-        let output = Command::new(&bin3)
+    let logs_stdout = tokio::time::timeout(Duration::from_secs(15), async move {
+        let output = tokio::process::Command::new(&bin3)
             .args(["logs", "--lines", "20"])
             .env("SWITCHBOARD_STATE_DIR", &state3)
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard logs");
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -5185,7 +5215,7 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
         stdout
     })
     .await
-    .expect("join logs");
+    .expect("timed out waiting for logs");
 
     assert!(
         !logs_stdout.trim().is_empty(),
@@ -5200,13 +5230,15 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
     let bin4 = bin.clone();
     let state4 = state_dir.clone();
     let stop_url = gw_url.clone();
-    let stop_stdout = tokio::task::spawn_blocking(move || {
-        let output = Command::new(&bin4)
+    let stop_stdout = tokio::time::timeout(Duration::from_secs(15), async move {
+        let output = tokio::process::Command::new(&bin4)
             .args(["stop", "--url", &stop_url])
             .env("SWITCHBOARD_STATE_DIR", &state4)
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard stop");
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -5218,7 +5250,7 @@ async fn qa_ord025_background_daemon_start_reuse_logs_and_graceful_stop() {
         stdout
     })
     .await
-    .expect("join stop");
+    .expect("timed out waiting for stop");
     assert!(
         stop_stdout.to_ascii_lowercase().contains("stopped"),
         "unexpected stop stdout:\n{stop_stdout}"
@@ -6618,9 +6650,9 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
     let bin1 = bin.clone();
     let state1 = state_dir.clone();
     let models1 = models_dir.clone();
-    let (elapsed1, stdout1) = tokio::task::spawn_blocking(move || {
+    let (elapsed1, stdout1) = tokio::time::timeout(Duration::from_secs(15), async move {
         let started = Instant::now();
-        let out = Command::new(&bin1)
+        let out = tokio::process::Command::new(&bin1)
             .args([
                 "agent",
                 "--daemon",
@@ -6635,7 +6667,9 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
             .env("SWITCHBOARD_STRICT_MODEL_DIRS", "1")
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard agent --daemon #1");
         let elapsed = started.elapsed();
         let stdout = String::from_utf8_lossy(&out.stdout).to_string();
@@ -6648,7 +6682,7 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
         (elapsed, stdout)
     })
     .await
-    .expect("join agent --daemon #1");
+    .expect("timed out waiting for agent --daemon #1");
 
     assert!(
         elapsed1 < Duration::from_secs(10),
@@ -6683,8 +6717,8 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
     // 2. Second `switchboard agent --daemon` on same host/port reuses running agent PID cleanly.
     let bin2 = bin.clone();
     let state2 = state_dir.clone();
-    let stdout2 = tokio::task::spawn_blocking(move || {
-        let out = Command::new(&bin2)
+    let stdout2 = tokio::time::timeout(Duration::from_secs(15), async move {
+        let out = tokio::process::Command::new(&bin2)
             .args([
                 "agent",
                 "--daemon",
@@ -6697,7 +6731,9 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
             .env("SWITCHBOARD_STRICT_MODEL_DIRS", "1")
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard agent --daemon #2");
         let stdout = String::from_utf8_lossy(&out.stdout).to_string();
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
@@ -6709,7 +6745,7 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
         stdout
     })
     .await
-    .expect("join agent --daemon #2");
+    .expect("timed out waiting for agent --daemon #2");
     assert!(
         stdout2.contains("already running"),
         "expected idempotent reuse on second agent --daemon, got:\n{stdout2}"
@@ -6724,13 +6760,15 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
     // 3. `switchboard agent --stop` stops detached agent cleanly and `/health` becomes unreachable.
     let bin3 = bin.clone();
     let state3 = state_dir.clone();
-    let stop_stdout = tokio::task::spawn_blocking(move || {
-        let out = Command::new(&bin3)
+    let stop_stdout = tokio::time::timeout(Duration::from_secs(15), async move {
+        let out = tokio::process::Command::new(&bin3)
             .args(["agent", "--stop"])
             .env("SWITCHBOARD_STATE_DIR", &state3)
             .env("SWITCHBOARD_NO_GUI_APP", "1")
             .env("SWITCHBOARD_NO_GUI_TERMINAL", "1")
+            .kill_on_drop(true)
             .output()
+            .await
             .expect("run switchboard agent --stop");
         let stdout = String::from_utf8_lossy(&out.stdout).to_string();
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
@@ -6742,7 +6780,7 @@ async fn qa_ord028_detached_background_agent_daemon_and_stop() {
         stdout
     })
     .await
-    .expect("join agent --stop");
+    .expect("timed out waiting for agent --stop");
     assert!(
         stop_stdout.to_ascii_lowercase().contains("stopped"),
         "unexpected agent --stop stdout:\n{stop_stdout}"
