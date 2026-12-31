@@ -2094,6 +2094,13 @@ mod tests {
         config: AgentServerConfig,
         gpus: Vec<GpuTelemetry>,
     ) -> Router {
+        router_with_telemetry(config, move || gpus.clone())
+    }
+
+    fn router_with_telemetry(
+        config: AgentServerConfig,
+        collect: impl Fn() -> Vec<GpuTelemetry> + Send + Sync + 'static,
+    ) -> Router {
         let auth = Arc::new(AgentAuth::from_config(&config).expect("auth"));
         let guards = AgentPathGuards::new(
             config.model_dirs.clone(),
@@ -2104,7 +2111,7 @@ mod tests {
             InvramNativeProvider::with_gpu_telemetry(
                 guards.clone(),
                 config.invram_bin.clone(),
-                Arc::new(move || gpus.clone()),
+                Arc::new(collect),
             )
             .expect("provider"),
         );
@@ -2374,6 +2381,104 @@ mod tests {
         assert_eq!(val["error"]["code"], "preflight_rejected");
         assert!(val["conflicting_worker_ids"].is_array());
         assert_eq!(val["preflight"]["engram_gpu_vram_mib"], 0);
+    }
+
+    // Record the exact live sample used by each request. On unified memory
+    // even the request itself can change free memory between independent reads.
+    #[tokio::test]
+    async fn qa_ord031_live_host_gpu_telemetry_preflight_invariant() {
+        let gpus = platform::collect_gpu_telemetry();
+        if cfg!(target_os = "linux")
+            && (Path::new("/proc/driver/nvidia/version").exists()
+                || Path::new("/dev/nvidiactl").exists())
+        {
+            assert!(!gpus.is_empty(), "NVIDIA host returned no GPU telemetry");
+        } else if gpus.is_empty() {
+            return;
+        }
+
+        let models = TempDir::new().unwrap();
+        let g8d = models.path().join("live-check-1024mib.g8d");
+        let gguf = models.path().join("live-check-1024mib.gguf");
+        let header = serde_json::to_vec(&json!({
+            "format_version": 1,
+            "tensors": {
+                "layers.0.weight": { "nbytes": 1_073_741_824u64 },
+                "embed_tokens.weight": { "nbytes": 67_108_864u64 }
+            }
+        }))
+        .unwrap();
+        let mut pack = b"G8D1".to_vec();
+        pack.extend_from_slice(&1u32.to_le_bytes());
+        pack.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        pack.extend_from_slice(&header);
+        fs::write(&g8d, pack).unwrap();
+        fs::File::create(&gguf).unwrap().set_len(1 << 30).unwrap();
+
+        let sample = Arc::new(Mutex::new(None));
+        let recorded = Arc::clone(&sample);
+        let app = router_with_telemetry(
+            test_config(
+                AGENT_DEFAULT_HOST,
+                None,
+                vec![models.path().to_owned()],
+                vec![],
+            ),
+            move || {
+                let live = platform::collect_gpu_telemetry();
+                *recorded.lock() = Some(live.clone());
+                live
+            },
+        );
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}/agent/preflight", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        for initial in gpus {
+            assert!(initial.total_vram_mib >= initial.used_vram_mib + initial.free_vram_mib);
+            for model in [&g8d, &gguf] {
+                let resp = client
+                    .post(&url)
+                    .json(&VramPreflightRequest {
+                        gpu_index: initial.index,
+                        gpu_indices: vec![],
+                        model_path: model.display().to_string(),
+                        max_seq_len: 4_096,
+                        engram: EngramSelection::None,
+                    })
+                    .send()
+                    .await
+                    .expect("live preflight");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let pf: VramPreflightResponse = resp.json().await.unwrap();
+                let gpu = sample
+                    .lock()
+                    .take()
+                    .expect("preflight did not sample live telemetry")
+                    .into_iter()
+                    .find(|gpu| gpu.index == initial.index)
+                    .expect("GPU disappeared during preflight");
+                assert!(gpu.total_vram_mib >= gpu.used_vram_mib + gpu.free_vram_mib);
+                assert_eq!(pf.gpu_index, gpu.index);
+                assert_eq!(pf.gpu_total_mib, gpu.total_vram_mib);
+                assert_eq!(
+                    pf.gpu_total_mib - pf.currently_used_mib,
+                    gpu.free_vram_mib,
+                    "free memory mismatch for {} on {}",
+                    model.display(),
+                    gpu.name
+                );
+                assert_eq!(
+                    pf.projected_free_mib,
+                    gpu.free_vram_mib as i64
+                        - (pf.estimated_weights_mib + pf.estimated_kv_mib) as i64
+                );
+            }
+        }
+        server.abort();
     }
 
     #[tokio::test]

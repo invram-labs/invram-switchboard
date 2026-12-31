@@ -42,7 +42,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Run workspace test suite
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   linux-purity-and-ui:
     name: Linux Binary Purity, Zero-C-Build & Embedded UI Check

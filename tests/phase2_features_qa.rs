@@ -28,6 +28,29 @@ fn env_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
+// Both the download path and direct registration must pass the real --version
+// probe. Build the same tiny native program on every OS, once per test binary.
+fn versioned_runtime() -> &'static [u8] {
+    static BINARY: OnceLock<Vec<u8>> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let dir = tempfile::tempdir().expect("runtime fixture directory");
+        let output = dir
+            .path()
+            .join(format!("invram-run{}", std::env::consts::EXE_SUFFIX));
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/versioned_runtime.rs");
+        let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let status = std::process::Command::new(compiler)
+            .arg(source)
+            .arg("-o")
+            .arg(&output)
+            .status()
+            .expect("invoke rustc for the native runtime fixture");
+        assert!(status.success(), "could not compile runtime fixture");
+        std::fs::read(output).expect("read native runtime fixture")
+    })
+}
+
 struct EnvVarGuard {
     key: &'static str,
     prev: Option<std::ffi::OsString>,
@@ -3287,11 +3310,7 @@ async fn qa_phase2e_updates_manifest_apply_security_gates_and_runtime_hot_pair()
         format!("invram-run-{platform}")
     };
 
-    let artifact_bytes: Vec<u8> = if cfg!(unix) {
-        b"#!/bin/sh\necho \"invram-run 0.3.0-qa-verified\"\n".to_vec()
-    } else {
-        b"MZ-mock-verified-runtime-binary".to_vec()
-    };
+    let artifact_bytes = versioned_runtime().to_vec();
     let artifact_tmp = artifact_dir.path().join(&asset_name);
     std::fs::write(&artifact_tmp, &artifact_bytes).expect("write mock artifact");
     let exact_sha256 = compute_file_sha256(&artifact_tmp).expect("compute sha256");
@@ -3524,7 +3543,6 @@ async fn qa_phase2e_updates_manifest_apply_security_gates_and_runtime_hot_pair()
         .expect("parse runtime status");
     assert!(rt_status.installed);
     assert_eq!(rt_status.sha256.as_deref(), Some(exact_sha256.as_str()));
-    #[cfg(unix)]
     assert_eq!(
         rt_status.version.as_deref(),
         Some("invram-run 0.3.0-qa-verified")
@@ -3985,23 +4003,19 @@ async fn qa_bugfixer_sweep_regressions() {
     // 1. Cross-crate DNS-rebinding Host guard (GET + POST /api/* -> 403) + u64::MAX grace clamp.
     let agent_install_dir = tempfile::TempDir::new().expect("agent install dir");
     let _env_install = EnvVarGuard::set("SWITCHBOARD_RUNTIME_INSTALL_DIR", agent_install_dir.path());
-    let good_bin = agent_install_dir.path().join("invram-run");
-    let sibling_bin = agent_install_dir.path().join("switchboard-helper");
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let good_bin = agent_install_dir.path().join(format!("invram-run{suffix}"));
+    let sibling_bin = agent_install_dir.path().join(format!("switchboard-helper{suffix}"));
+    let invalid_bin = agent_install_dir.path().join(format!("invram-run-invalid{suffix}"));
+    std::fs::write(&good_bin, versioned_runtime()).expect("write valid runtime");
+    std::fs::write(&invalid_bin, b"not an executable").expect("write invalid runtime");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::write(&good_bin, "#!/bin/sh\necho \"invram-run 0.3.1\"\n").expect("good bin");
         std::fs::set_permissions(&good_bin, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod");
-        std::fs::write(&sibling_bin, "#!/bin/sh\necho nope\n").expect("sibling bin");
-        std::fs::set_permissions(&sibling_bin, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod");
+            .expect("chmod runtime");
     }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(&good_bin, b"mock").expect("good bin");
-        std::fs::write(&sibling_bin, b"mock").expect("sibling bin");
-    }
+    std::fs::copy(&good_bin, &sibling_bin).expect("copy same binary under disallowed name");
 
     let agent_router = build_agent_router(AgentServerConfig {
         host: "127.0.0.1".into(),
@@ -4024,6 +4038,13 @@ async fn qa_bugfixer_sweep_regressions() {
         .await
         .expect("rt bad");
     assert_eq!(rt_bad.status(), StatusCode::FORBIDDEN);
+    let invalid = client
+        .post(format!("http://127.0.0.1:{agent_port}/agent/runtime"))
+        .json(&json!({ "binary_path": invalid_bin.display().to_string() }))
+        .send()
+        .await
+        .expect("register invalid runtime");
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
     let rt_ok = client
         .post(format!("http://127.0.0.1:{agent_port}/agent/runtime"))
         .json(&json!({ "binary_path": good_bin.display().to_string() }))
