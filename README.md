@@ -1,6 +1,10 @@
 # InVRAM Switchboard
 
-> **One place to run, manage, and switch all your local AI models. Connect your apps once. Use every GPU you own.**
+> **Bring your own engines. Run them together.**
+
+Connect your apps once. Run InVRAM, Ollama, llama.cpp, vLLM, and LM Studio side by side through one dashboard and API. Mix and match models across GPUs and computers.
+
+**The InVRAM engine (`invram-run`) is optional.** You only need it for native `.g8d` models, and you can keep your other engines running alongside it.
 
 **A Harness Before Your Harness** — a single-binary, pure native Rust local & multi-node AI router, node agent, and 100% offline control panel (`about 5.3 MiB` Linux binary, `0` Python, `0` telemetry). Point Claude Code, Cursor, Aider, OpenCode, or browser chat front-ends once at `http://127.0.0.1:8088`, and hot-swap models, GPUs, transports, and engines without ever breaking a session.
 
@@ -18,7 +22,7 @@
 | **Sticky `Friendly \| Dev Mode`** | Top-right pill toggle persisted across sessions. **Friendly Mode** (default) presents a clean single-CTA welcome, Recommended Configuration model loading drawer, and 5 everyday Task Cards (`Main Chat & Coding`, `Deep Reasoning & Planning`, `Images, Screenshots & OCR`, `Codebase Search`, `Voice`) + 1-click Smart Helper Auto-Routing. **Dev Mode** unlocks the full 10-slot alias matrix, 6 deterministic `0 ms` routing rules, queue spillover thresholds, live 50-entry Request Routing Feed, and raw worker controls. |
 | **4-Transport Multi-Node Fleet & 1-Click SSH Auto-Connect** | Unifies **Local** (`:8089`), **LAN**, **Tailscale** (auto-discovery), and **Managed SSH Tunnel** (`-N -L` with safe argv separation) through an authenticated single-port `:8089` remote worker proxy — plus **1-Click SSH/Tailscale Auto-Connect** (`GET /api/peers/discover` + `POST /api/nodes/bootstrap-ssh`) that scans `~/.ssh/config` and Tailscale peers, streams a matching `switchboard` binary over SSH when needed, launches `agent --daemon` on `127.0.0.1:8089`, opens the encrypted tunnel, and deduplicates nodes automatically. |
 | **Zero-CLI Model & `invram-run` Auto-Discovery** | Automatically discovers saved local `.g8d`, `.gguf`, and HuggingFace/Safetensors model folders (including safe symlinked model packs) plus native `invram-run` binaries (`/models`, `/opt`, `~/.cache/invram`, `~/.local/bin`, `$PATH`, and user folders with isolated per-root walk budgets) out of the box without `--model-dir` or `--invram-bin` flags, alongside a live **`+ Add Folder`** control (`GET`/`POST /api/nodes/:node_id/model-dirs`) persisted across restarts. |
-| **Universal Engine Hub & Sibling Coexistence** | Auto-detects running local servers (`250 ms` concurrent loopback probes) and attaches **Ollama (`:11434`)**, **vLLM (`:8000`)**, **LM Studio (`:1234`)**, **Magnitude (`:10100/inference`)**, **`llama.cpp` (GGUF)**, **Apple Silicon MLX**, **Jan (`:1337`)**, **SGLang (`:30000`)**, **LocalAI / TabbyAPI (`:5000`)**, **KoboldCpp (`:5001`)**, and **Exo (`:52415`)** — while idling at `0 MB` GPU VRAM held by Switchboard. |
+| **Run multiple engines together** | Auto-detects running local servers (`250 ms` concurrent loopback probes) and attaches **Ollama (`:11434`)**, **vLLM (`:8000`)**, **LM Studio (`:1234`)**, **Magnitude (`:10100/inference`)**, **`llama.cpp` (GGUF)**, **Apple Silicon MLX**, **Jan (`:1337`)**, **SGLang (`:30000`)**, **LocalAI / TabbyAPI (`:5000`)**, **KoboldCpp (`:5001`)**, and **Exo (`:52415`)** — while idling at `0 MB` GPU VRAM held by Switchboard. |
 | **Live Striped Fit Meter & Multi-Model Load Stack** | Live **GPU Memory Fit Meter** anchored to real `free_vram_mib` (excluding memory reserved by the NVIDIA driver across `8 GB` / `12 GB` / `24 GB` tiers) with diagonal-striped **KV Cache + Settings** and **Auto-KV Elastic Pool** bars reacting instantly (`0 ms`) to context length, MTP, thinking mode, **`1×..4×` Replicas**, and queued models — honoring single-GPU tier-matched `.g8d` elastic host-RAM spill alongside **`+ Add Model to Load Stack`** sequential batch deployment and model-size-proportional non-`.g8d` KV cache preflight. |
 | **Single-Workstation Multi-GPU Pooling** | Pool 2+ GPUs on the **same single workstation** (`--gpus 0,1`, MCP `gpus: [0, 1]`, or UI `"Pool Across Multiple GPUs on This Computer"`) with per-node Multi-GPU capability detection (`GET /api/runtime/status?node_id=<node_id>`) and strict per-GPU `>= 256 MiB` + pooled stacked VRAM preflight across **`GGUF / llama.cpp`**, local **`vLLM`**, **`Ollama`**, and native engines that expose **`--devices`**. Multi-node cluster model sharding stays commercial **`Crusher Pro™`** (`https://invram.ai` / `enterprise@invram.ai`). |
 | **Two-Stop Cascade Routing & Zero-JSON-Error Sanitizer** | Optional **Two-Stop Single-Pass Cascade Routing** (`Stop 1 @ 15%–33% [Layer 4–12]` early exit when `p >= 0.85` -> `Stop 2 @ 50% [Layer 14–18, <= 67% ceiling]` only on murky prompts) auto-escalating low-confidence requests from the Fast local tier to the Heavy/remote tier and waking sleeping/parked escalation slots cleanly. Ships a **Built-in Rule-Based Heuristic Scorer** (`0` extra VRAM, `<50 µs`, zero neural weights) by default plus an **Optional External HTTP Neural Classifier (`http://`)** — including **Mid-Layer `POST /v1/decision`** when the runtime supports the endpoint and the model has a compatible decision head (1-click **`Use Active Native Worker (/v1/decision)`** helper, `1..=250 ms` budget, `T_cal >= 1.0` calibration floor, explicit warning + routing-feed fallback provenance when unreachable). Non-streaming `json_object`/`json_schema` completions also pass through a non-destructive **Zero-JSON-Error sanitizer** stripping stray `<think>...</think>` blocks and outer ```` ```json ```` fences only when valid JSON results. |
@@ -64,11 +68,24 @@ Expand-Archive invram-switchboard-v0.1.0-win64-x86_64-experimental.zip -Destinat
 
 On a desktop GUI session (Linux, macOS, or Windows), running **`./switchboard`** starts the local Node Agent (`127.0.0.1:8089`) and Gateway (`127.0.0.1:8088`) quietly in the background, installs a Dock/Panel/Start Menu app shortcut, opens Switchboard in its own **standalone chromeless desktop app window** (`--app=http://127.0.0.1:8088/ui`) that you can pin right to your Dock, Panel, or Taskbar, and **returns your terminal immediately**. (On headless servers/SSH with no GUI display, `./switchboard` prints a startup banner and runs in the foreground.) You can also visit **`http://127.0.0.1:8088/ui`** in any browser (`GET /` redirects to `/ui`).
 
-#### Choose how to run your first model
+#### Connect one or more inference engines
 
-- For a native `.g8d` model, select **Install Inference Engine** in **My Models**. Review the download, SHA-256 and destination, check the confirmation box, then select **Install Inference Engine**. Switchboard checks the file before installing it and remembers the engine on normal restarts. The separate engine and model licenses apply.
-- For Ollama or another model server, skip the engine installation. Choose **Add a Model** or **Connect a Running Server**. If this computer has no GPU, you can also choose **Connect Another Computer**.
-- **Check for Updates** runs on demand. If a release has no matching build, Switchboard explains why installation is unavailable. Use a supported computer or build Switchboard from source.
+Start with any of these options and add more as you go.
+
+- **Use an existing server.** Leave Ollama, LM Studio, or another server running and select **Connect a Running Server**.
+- **Load a local model.** Select **Add a Model** and choose the model and its engine.
+- **Add native `.g8d` support.** In **My Models**, select **Install Inference Engine**. Review the download, SHA-256, and destination, check the confirmation box, then select **Install Inference Engine**. Switchboard verifies the file before installation and remembers the engine on restart. The separate engine and model licenses apply.
+- **Use another computer.** Select **Connect Another Computer** to use its models, even if this computer has no GPU.
+
+##### Use Ollama for code and InVRAM for chat
+
+1. When loading each model, open **Customize Settings...** if **Assign App Role** is hidden. Assign `coder` to the Ollama model and `default` to the InVRAM `.g8d` model.
+2. In your coding assistant and chat app, set the OpenAI-compatible API base URL to `http://127.0.0.1:8088/v1`.
+3. Select `coder` in your coding assistant and `default` in your chat app. Both models can serve requests at the same time if they fit in memory.
+
+#### Check for updates
+
+**Check for Updates** runs on demand. If a release has no matching build, Switchboard explains why installation is unavailable. Use a supported computer or build Switchboard from source.
 
 #### Useful CLI subcommands and flags
 
