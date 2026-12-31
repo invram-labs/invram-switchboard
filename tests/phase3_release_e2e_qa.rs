@@ -212,8 +212,9 @@ fn release_notices_track_the_lockfile_and_both_archives() {
     let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
     assert!(workflow.contains("cp LICENSE README.md THIRD-PARTY-NOTICES.txt"));
     assert!(workflow.contains(r#"Copy-Item "THIRD-PARTY-NOTICES.txt""#));
-    assert!(workflow.contains("z.read(member) == expected_bytes"));
-    assert!(workflow.contains("t.extractfile(member).read() == expected_bytes"));
+    let verifier = fs::read_to_string(root.join(".github/scripts/verify_release.py")).unwrap();
+    assert!(verifier.contains("z.read(member) == expected_bytes"));
+    assert!(verifier.contains("t.extractfile(member).read() == expected_bytes"));
 }
 
 /// Deterministic Phase 3 packaging, license, README receipt-honesty, and 3-OS workflow contract test.
@@ -278,9 +279,28 @@ fn qa_phase3_packaging_and_release_metadata_contracts() {
             "release.yml missing target `{target}`"
         );
     }
-    assert!(release_yml.contains("SHA256SUMS.txt"));
-    for required in ["workflow_dispatch:", "contents: read", "approved_commit:", "approved_manifest_sha256:", "approved_notes_sha256:", "APPROVED_NOTES:", "Draft notes differ from the approved text", "Missing Windows experimental warning", "verify-draft:"] {
+    for required in [
+        "workflow_dispatch:",
+        "contents: read",
+        "approved_commit:",
+        "approved_manifest_sha256:",
+        "approved_notes_sha256:",
+        "APPROVED_NOTES:",
+        "verify-published:",
+        ".github/scripts/verify_release.py verify-published",
+    ] {
         assert!(release_yml.contains(required), "missing release check {required}");
+    }
+    let verifier = fs::read_to_string(root.join(".github/scripts/verify_release.py")).unwrap();
+    for required in [
+        "verify-draft",
+        "SHA256SUMS.txt",
+        "Release notes differ from the approved text",
+        "Missing Windows experimental warning",
+        "head == commit",
+        "release[\"draft\"] is draft",
+    ] {
+        assert!(verifier.contains(required), "missing verifier check {required}");
     }
     for unsafe_publish in ["contents: write", "push:", "action-gh-release", "draft: false"] {
         assert!(!release_yml.contains(unsafe_publish), "release workflow must remain read-only");
@@ -1408,7 +1428,6 @@ async fn qa_ord021_single_workstation_multi_gpu_pooled_preflight() {
     use axum::body::Body;
     use axum::http::{Method, Request};
     use invram_switchboard::agent::{build_agent_router, AgentServerConfig};
-    use invram_switchboard::core::SwitchboardError;
     use tower::ServiceExt;
 
     let models_dir = TempDir::new().expect("models dir");
@@ -1488,6 +1507,7 @@ async fn qa_ord021_single_workstation_multi_gpu_pooled_preflight() {
     {
         use invram_switchboard::agent::providers::invram_native::InvramNativeProvider;
         use invram_switchboard::agent::security::AgentPathGuards;
+        use invram_switchboard::core::SwitchboardError;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::Arc;
 
@@ -6243,8 +6263,7 @@ async fn qa_ord028_node_upsert_and_offline_duplicate_pruning() {
 async fn qa_ord028_peer_discovery_and_ssh_auto_bootstrap_e2e() {
     use invram_switchboard::EMBEDDED_UI_HTML;
     use switchboard_agent::transports::ssh::parse_ssh_config_hosts;
-    use switchboard_agent::{build_agent_router, AgentServerConfig};
-    use switchboard_gateway::api_handlers::{BootstrapSshResponse, PeersDiscoveryResponse};
+    use switchboard_gateway::api_handlers::PeersDiscoveryResponse;
     use switchboard_gateway::state::GatewayState;
     use switchboard_gateway::{build_gateway_router_with_state, GatewayServerConfig};
 
@@ -6315,21 +6334,6 @@ Host gpu-node-two
         tmp.path().join("nonexistent-tailscale-bin"),
     );
 
-    // Spawn a real loopback Agent with 1 synthetic `.g8d` model to represent the remote GPU node.
-    let remote_models_dir = ord028_safe_tempdir("sb-qa028-remmodels-");
-    write_ord028_synthetic_g8d(&remote_models_dir.path().join("remote_pack.g8d"), 536_870_912);
-    let remote_agent_router = build_agent_router(AgentServerConfig {
-        host: "127.0.0.1".to_string(),
-        port: 0,
-        bearer_token: None,
-        token_file: None,
-        model_dirs: vec![remote_models_dir.path().to_path_buf()],
-        engram_dirs: Vec::new(),
-        invram_bin: None,
-    })
-    .expect("build remote agent router");
-    let (remote_agent_port, _h_remote_agent) = spawn_axum(remote_agent_router).await;
-
     let gw_state = GatewayState::new(GatewayServerConfig {
         host: "127.0.0.1".to_string(),
         port: 0,
@@ -6397,6 +6401,23 @@ Host gpu-node-two
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        use switchboard_agent::{build_agent_router, AgentServerConfig};
+        use switchboard_gateway::api_handlers::BootstrapSshResponse;
+
+        // Spawn a real loopback Agent with 1 synthetic `.g8d` model to represent the remote GPU node.
+        let remote_models_dir = ord028_safe_tempdir("sb-qa028-remmodels-");
+        write_ord028_synthetic_g8d(&remote_models_dir.path().join("remote_pack.g8d"), 536_870_912);
+        let remote_agent_router = build_agent_router(AgentServerConfig {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            bearer_token: None,
+            token_file: None,
+            model_dirs: vec![remote_models_dir.path().to_path_buf()],
+            engram_dirs: Vec::new(),
+            invram_bin: None,
+        })
+        .expect("build remote agent router");
+        let (remote_agent_port, _h_remote_agent) = spawn_axum(remote_agent_router).await;
 
         let mock_src_bin = tmp.path().join("mock_local_switchboard_bin");
         let mock_src_bytes = b"MOCK_SWITCHBOARD_BINARY_PAYLOAD_ORD028";
@@ -7608,11 +7629,9 @@ async fn qa_ord031_free_vram_anchored_8_12_24gb_tiers() {
 #[tokio::test]
 async fn qa_ord031_multigpu_elastic_spill_never_overrides_256mib_safety() {
     use std::sync::Arc;
-    use switchboard_agent::providers::invram_native::{DeployError, InvramNativeProvider};
+    use switchboard_agent::providers::invram_native::InvramNativeProvider;
     use switchboard_agent::security::AgentPathGuards;
     use switchboard_core::agent_api::GpuTelemetry;
-    use switchboard_core::provider::ModelProvider;
-    use switchboard_core::SwitchboardError;
 
     let _lock = ord028_env_lock().lock().await;
     let _restore = ScopedEnvRestore::capture(&["SWITCHBOARD_INVRAM_MAX_LAYERS"]);
@@ -7714,25 +7733,29 @@ async fn qa_ord031_multigpu_elastic_spill_never_overrides_256mib_safety() {
         pf.message
     );
 
-    let make_req = || DeployRequest {
-        provider: ProviderKind::InvramNative,
-        model_path: g8d_16384.display().to_string(),
-        model_name: "ord031-pooled-safety".to_string(),
-        gpu_index: 0,
-        gpu_indices: vec![0, 1],
-        slot: Some(SlotAlias::Default),
-        engram: EngramSelection::None,
-        max_seq_len: 4_096,
-        mtp: true,
-        mtp_k: None,
-        mtp_vocab_limit: None,
-        no_think: false,
-        cubin_dir: None,
-        allow_multi_model: true,
-    };
-
     #[cfg(unix)]
     {
+        use switchboard_agent::providers::invram_native::DeployError;
+        use switchboard_core::provider::ModelProvider;
+        use switchboard_core::SwitchboardError;
+
+        let make_req = || DeployRequest {
+            provider: ProviderKind::InvramNative,
+            model_path: g8d_16384.display().to_string(),
+            model_name: "ord031-pooled-safety".to_string(),
+            gpu_index: 0,
+            gpu_indices: vec![0, 1],
+            slot: Some(SlotAlias::Default),
+            engram: EngramSelection::None,
+            max_seq_len: 4_096,
+            mtp: true,
+            mtp_k: None,
+            mtp_vocab_limit: None,
+            no_think: false,
+            cubin_dir: None,
+            allow_multi_model: true,
+        };
+
         let err = provider
             .prepare_deploy(make_req())
             .expect_err("prepare_deploy must reject pooled .g8d when GPU 1 has only 128 MiB free");

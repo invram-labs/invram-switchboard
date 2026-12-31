@@ -428,17 +428,15 @@ pub fn is_gui_app_suppressed() -> bool {
 /// bare `./switchboard` should launch the standalone chromeless app window.
 #[must_use]
 pub fn has_desktop_gui_session() -> bool {
-    if is_gui_app_suppressed() {
-        return false;
-    }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
-            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        !is_gui_app_suppressed()
+            && (std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+                || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()))
     }
     #[cfg(any(target_os = "macos", windows))]
     {
-        true
+        !is_gui_app_suppressed()
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -1712,7 +1710,7 @@ pub async fn api_app_quit(State(state): State<GatewayState>, headers: HeaderMap)
 }
 
 // ---------------------------------------------------------------------------
-// Background Daemon Lifecycle Helpers (used by `src/main.rs`)
+// Background Daemon Lifecycle Helpers (used by `src/cli.rs`)
 // ---------------------------------------------------------------------------
 
 /// Options passed from CLI (`switchboard`, `switchboard app`, `switchboard start`)

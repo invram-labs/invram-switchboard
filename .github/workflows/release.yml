@@ -1,18 +1,18 @@
-name: Check release candidate
+name: Check release
 
 # This workflow cannot create a tag, change a draft or publish a release.
-# Only publish the same verified draft manually after the separate release review.
+# Verify unpublished drafts locally with .github/scripts/verify_release.py and maintainer access.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Verify the approved draft or compile test builds
+        description: Compile test builds or verify a published release
         required: true
         type: choice
-        options: [verify-draft, build-only]
-        default: verify-draft
-      draft_id:
-        description: Numeric GitHub draft release ID for verification
+        options: [build-only, verify-published]
+        default: build-only
+      release_id:
+        description: Numeric GitHub ID of the published release
         type: string
       approved_commit:
         description: Full source commit SHA from the approved inventory
@@ -68,7 +68,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain and target
         uses: dtolnay/rust-toolchain@stable
@@ -170,7 +172,7 @@ jobs:
           Compress-Archive -Path $stage -DestinationPath $zipPath -Force
 
       - name: Upload test build for inspection
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-build-${{ matrix.target }}
           path: |
@@ -178,90 +180,22 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
-  verify-draft:
-    if: inputs.mode == 'verify-draft'
+  verify-published:
+    if: inputs.mode == 'verify-published'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Match the exact draft to the approved source, release notes and five assets
+      - name: Match the published release to its approved commit, notes and five assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ inputs.draft_id }}
+          RELEASE_ID: ${{ inputs.release_id }}
           APPROVED_COMMIT: ${{ inputs.approved_commit }}
           APPROVED_MANIFEST: ${{ inputs.approved_manifest_sha256 }}
           APPROVED_NOTES: ${{ inputs.approved_notes_sha256 }}
-        shell: bash
         run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import hashlib, io, json, os, re, subprocess, tarfile, tomllib, zipfile
-          from pathlib import Path
-
-          def require(ok, message):
-              if not ok:
-                  raise SystemExit(message)
-
-          def api(endpoint, *args):
-              return subprocess.check_output(["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + endpoint, *args])
-
-          def sha(data):
-              return hashlib.sha256(data).hexdigest()
-
-          commit, expected, rid = (os.environ[k] for k in ("APPROVED_COMMIT", "APPROVED_MANIFEST", "RELEASE_ID"))
-          notes_digest = os.environ.get("APPROVED_NOTES", "")
-          require(re.fullmatch("[0-9a-f]{64}", notes_digest), "Missing or invalid release notes digest")
-          require(re.fullmatch("[0-9a-f]{40}", commit) and commit == os.environ["GITHUB_SHA"], "Run on the approved commit")
-          require(re.fullmatch("[0-9a-f]{64}", expected) and re.fullmatch("[0-9]+", rid), "Missing or invalid approval inputs")
-          require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == commit, "Checkout mismatch")
-          tag = "v" + tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-          release = json.loads(api("/releases/" + rid))
-          require(release["draft"] and release["tag_name"] == tag and release["target_commitish"] == commit,
-                  "Release is not the approved draft and commit")
-          notes = release.get("body") or ""
-          require(sha(notes.encode("utf-8")) == notes_digest, "Draft notes differ from the approved text")
-          require("Experimental — cross-compiled, untested on live Windows GPU hardware" in notes,
-                  "Missing Windows experimental warning")
-          refs = json.loads(api("/git/matching-refs/tags/" + tag))
-          require(all(r["ref"] != "refs/tags/" + tag or r["object"]["sha"] == commit for r in refs), "Tag points elsewhere")
-          names = {"LICENSE", "README.md", "SHA256SUMS.txt",
-                   f"invram-switchboard-{tag}-linux-x86_64.tar.gz",
-                   f"invram-switchboard-{tag}-win64-x86_64-experimental.zip"}
-          assets = json.loads(api("/releases/" + rid + "/assets?per_page=100"))
-          require(len(assets) == len(names) and {a["name"] for a in assets} == names, "Unexpected release inventory")
-          files = {}
-          for asset in assets:
-              require(asset["state"] == "uploaded", "Incomplete upload")
-              data = api("/releases/assets/" + str(asset["id"]), "-H", "Accept: application/octet-stream")
-              require(asset["digest"] == "sha256:" + sha(data), "GitHub digest mismatch")
-              files[asset["name"]] = data
-          manifest = files.pop("SHA256SUMS.txt")
-          require(sha(manifest) == expected, "Manifest differs from the approved digest")
-          lines = manifest.decode("ascii").splitlines()
-          require(sorted(lines) == sorted(sha(data) + "  " + name for name, data in files.items()), "Asset checksum mismatch")
-          for name in ("LICENSE", "README.md"):
-              require(files[name] == Path(name).read_bytes(), "Source file mismatch for " + name)
-          # Check actual archive members without extracting or executing the downloads.
-          notice = "THIRD-PARTY-NOTICES.txt"
-          required = {name: Path(name).read_bytes() for name in ("LICENSE", "README.md", notice)}
-          lock = sha(Path("Cargo.lock").read_bytes())
-          require(("Cargo.lock SHA-256  " + lock).encode() in required[notice],
-                  "Dependency notices do not match Cargo.lock")
-          for name, data in files.items():
-              if name.endswith(".zip"):
-                  with zipfile.ZipFile(io.BytesIO(data)) as z:
-                      require(len(z.namelist()) == len(set(z.namelist())), "Duplicate ZIP path")
-                      for member, expected_bytes in required.items():
-                          require(member in z.namelist() and z.read(member) == expected_bytes,
-                                  name + " missing or mismatched " + member)
-              elif name.endswith(".tar.gz"):
-                  with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
-                      require(len(t.getnames()) == len(set(t.getnames())), "Duplicate tar path")
-                      for member, expected_bytes in required.items():
-                          require(member in t.getnames() and t.getmember(member).isfile()
-                                  and t.extractfile(member).read() == expected_bytes,
-                                  name + " missing or mismatched " + member)
-          print("Verified draft", rid, tag, commit, expected, notes_digest)
-          print("Separate review and written authorization are required before manual publication.")
-          PYTHON
+          python3 .github/scripts/verify_release.py verify-published \
+            --release-id "$RELEASE_ID" --commit "$APPROVED_COMMIT" \
+            --manifest-sha256 "$APPROVED_MANIFEST" --notes-sha256 "$APPROVED_NOTES"

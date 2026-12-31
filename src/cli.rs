@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::EMBEDDED_UI_HTML;
 use clap::{Args, Parser, Subcommand};
 use switchboard_agent::{run_agent_with_shutdown, AgentServerConfig};
 use switchboard_core::constants::{
@@ -21,9 +22,6 @@ use switchboard_gateway::mcp_stdio::run_mcp_stdio;
 use switchboard_gateway::{run_gateway_with_shutdown, GatewayServerConfig};
 use tokio::sync::Notify;
 use tracing_subscriber::EnvFilter;
-
-/// Embedded 100% offline single-file HTML control panel served at `GET /ui`.
-pub const EMBEDDED_UI_HTML: &str = include_str!("../ui/index.html");
 
 const DEFAULT_SWITCHBOARD_URL: &str = "http://127.0.0.1:8088";
 
@@ -666,8 +664,9 @@ fn print_foreground_agent_banner(host: &str, port: u16) {
     );
 }
 
+/// Run the CLI shared by both Switchboard executable names.
 #[tokio::main]
-async fn main() -> ExitCode {
+pub async fn run_cli() -> ExitCode {
     let cli = Cli::parse();
 
     let resolved_command = match cli.command {

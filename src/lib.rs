@@ -4,6 +4,9 @@
 //! the `:8089` node agent crate, along with the embedded offline control-panel
 //! HTML payload.
 
+mod cli;
+
+pub use cli::run_cli;
 pub use switchboard_agent as agent;
 pub use switchboard_core as core;
 pub use switchboard_gateway as gateway;

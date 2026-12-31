@@ -22,7 +22,6 @@ switchboard-agent = { path = "crates/switchboard-agent" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "sync", "time", "fs", "io-util", "signal"] }
 axum = { version = "0.7", features = ["json", "tokio", "http1"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["cors", "trace"] }
 http = "1"
 http-body-util = "0.1"
 bytes = "1"
@@ -67,11 +66,11 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "switchboard"
-path = "src/main.rs"
+path = "src/bin/switchboard.rs"
 
 [[bin]]
 name = "invram-switchboard"
-path = "src/main.rs"
+path = "src/bin/invram-switchboard.rs"
 
 [dependencies]
 switchboard-core = { workspace = true }

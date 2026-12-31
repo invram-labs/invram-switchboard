@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 /// Timeout for CLI control HTTP requests to the local/remote Gateway.
 const CTL_HTTP_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Plain control command enum constructed by `src/main.rs` from `clap` arguments.
+/// Plain control command enum constructed by `src/cli.rs` from `clap` arguments.
 #[derive(Debug, Clone)]
 pub enum CtlCommand {
     Status,

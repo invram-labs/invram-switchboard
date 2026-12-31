@@ -288,17 +288,16 @@ async fn qa_phase1_agent_bearer_auth_and_path_guard_negative_security() {
         .join(outside.path().file_name().expect("outside name"))
         .join("escaped.g8d");
 
-    let bad_deploy_paths = {
-        let mut paths = vec![traversal_model];
+    let bad_deploy_paths = [
+        traversal_model,
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
             let link = allowed_models.path().join("sym_escape.g8d");
             symlink(&outside_model, &link).expect("create model symlink");
-            paths.push(link);
-        }
-        paths
-    };
+            link
+        },
+    ];
 
     for bad_path in bad_deploy_paths {
         let req = DeployRequest {
@@ -349,17 +348,16 @@ async fn qa_phase1_agent_bearer_auth_and_path_guard_negative_security() {
         .join(outside.path().file_name().expect("outside name"))
         .join("escaped_engram.bin");
 
-    let bad_engram_paths = {
-        let mut paths = vec![traversal_engram];
+    let bad_engram_paths = [
+        traversal_engram,
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
             let link = allowed_engrams.path().join("sym_engram_escape.bin");
             symlink(&outside_engram, &link).expect("create engram symlink");
-            paths.push(link);
-        }
-        paths
-    };
+            link
+        },
+    ];
 
     for bad_engram in bad_engram_paths {
         let req = SwitchEngramRequest {
@@ -1153,6 +1151,47 @@ async fn qa_phase1_zero_drop_hot_swap_and_grace_queue_reload_and_timeout() {
     let _ = slow_sw.await;
 }
 
+#[cfg(target_os = "linux")]
+fn process_exists(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}"))
+        .try_exists()
+        .expect("inspect worker PID")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn process_exists(pid: u32) -> bool {
+    #[cfg(windows)]
+    let output = Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output();
+    #[cfg(not(windows))]
+    let output = Command::new("ps").args(["-A", "-o", "pid="]).output();
+    let output = output.expect("list processes");
+    assert!(output.status.success(), "could not list processes");
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let mut pids = listing.lines().filter_map(|line| {
+        // The second quoted tasklist column is the PID, regardless of locale.
+        #[cfg(windows)]
+        let line = line.split(r#"",""#).nth(1)?;
+        line.trim().parse::<u32>().ok()
+    });
+    // Never treat an unexpected output format as evidence that the worker exited.
+    assert!(pids.clone().any(|id| id == std::process::id()), "test PID missing from process list");
+    pids.any(|id| id == pid)
+}
+
+#[test]
+fn process_probe_distinguishes_running_and_reaped_processes() {
+    assert!(process_exists(std::process::id()));
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    assert!(child.wait().unwrap().success());
+    drop(child);
+    assert!(!process_exists(pid));
+}
+
 /// Env-gated LIVE SILICON E2E test against real `invram-run v0.3.0` on local GPU 0.
 ///
 /// Activated only when BOTH `SWITCHBOARD_INVRAM_BIN` and
@@ -1669,7 +1708,7 @@ async fn qa_live_silicon_invram_v030_e2e_and_zero_orphan_supervision() {
     gw_handle.abort();
     agent_handle.abort();
 
-    // 9. Kill-parent PR_SET_PDEATHSIG zero-orphan supervision test using compiled `switchboard agent`.
+    // 9. Verify worker supervision after abrupt termination of the compiled agent.
     let orphan_port = free_loopback_port();
     let orphan_url = format!("http://127.0.0.1:{orphan_port}");
     let switchboard_bin = env!("CARGO_BIN_EXE_switchboard");
@@ -1733,41 +1772,29 @@ async fn qa_live_silicon_invram_v030_e2e_and_zero_orphan_supervision() {
         child_pid
     );
 
-    // Abruptly SIGKILL the parent `switchboard agent` process!
-    agent_proc.kill().expect("SIGKILL switchboard agent");
-    let _ = agent_proc.wait();
+    assert!(process_exists(child_pid), "worker missing before agent termination");
+    agent_proc.kill().expect("terminate switchboard agent");
+    agent_proc.wait().expect("reap switchboard agent");
 
-    // Verify PR_SET_PDEATHSIG immediately kills the child `invram-run` process (0 orphans).
-    let mut child_dead = false;
-    for _ in 0..30 {
-        #[cfg(target_os = "linux")]
-        {
-            if !Path::new(&format!("/proc/{child_pid}")).exists() {
-                child_dead = true;
-                break;
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            child_dead = true;
-            break;
-        }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while process_exists(child_pid) {
+        assert!(
+            Instant::now() < deadline,
+            "worker pid {child_pid} survived termination of the agent"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(
-        child_dead,
-        "ORPHAN DETECTED: invram-run pid {child_pid} survived SIGKILL of switchboard agent!"
-    );
 
-    // Also verify 0 `invram-run` processes remain on `nvidia-smi`.
+    // Other users' workers can share the GPU. Only check the PID we deployed.
     let smi_out = Command::new("nvidia-smi")
-        .args(["--query-compute-apps=pid,process_name", "--format=csv,noheader"])
+        .args(["--query-compute-apps=pid", "--format=csv,noheader,nounits"])
         .output()
         .expect("run nvidia-smi");
+    assert!(smi_out.status.success(), "nvidia-smi query failed");
     let smi_text = String::from_utf8_lossy(&smi_out.stdout);
     assert!(
-        !smi_text.contains("invram-run"),
-        "ORPHAN ON GPU: nvidia-smi still reports invram-run:\n{smi_text}"
+        !smi_text.lines().any(|line| line.trim().parse() == Ok(child_pid)),
+        "nvidia-smi still reports worker pid {child_pid}"
     );
-    println!("[LIVE-QA] Kill-parent PR_SET_PDEATHSIG zero-orphan check PASS (0 invram-run on GPU)");
+    println!("[LIVE-QA] Worker pid {child_pid} exited with its agent");
 }
