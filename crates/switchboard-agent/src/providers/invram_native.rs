@@ -1581,7 +1581,7 @@ impl ModelProvider for InvramNativeProvider {
 }
 
 /// Compute unavailable VRAM on a GPU (`ORD-031`, `ORD-032`) unconditionally
-/// anchored to `free_vram_mib` so driver-reserved carve-outs (`total - used - free`)
+/// anchored to `free_vram_mib` so driver reservations (`total - used - free`)
 /// are never counted as allocatable free VRAM, including when `free_vram_mib == 0`.
 #[must_use]
 pub(crate) fn effective_unavailable_vram_mib(gpu: &GpuTelemetry) -> u64 {
@@ -1827,7 +1827,7 @@ fn is_invram_sharded_manifest_file(path: &Path) -> bool {
             })
 }
 
-fn dir_contains_legacy_python_loaders(dir: &Path) -> bool {
+fn detect_legacy_python_loaders(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
@@ -1853,10 +1853,10 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
             .iter()
             .any(|cand| file_name.eq_ignore_ascii_case(cand))
         {
-            let dir_has_legacy_py = canonical_model
+            let legacy_loader_found = canonical_model
                 .parent()
-                .is_some_and(dir_contains_legacy_python_loaders);
-            return validate_sharded_manifest_for_v03_runner(canonical_model, dir_has_legacy_py);
+                .is_some_and(detect_legacy_python_loaders);
+            return validate_sharded_manifest_for_v03_runner(canonical_model, legacy_loader_found);
         }
         if has_ext_ci(canonical_model, "g8d") {
             return validate_single_g8d_file_for_v03_runner(canonical_model, false);
@@ -1878,7 +1878,7 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
         let mut all_g8d_files = Vec::new();
         let mut has_safetensors = false;
         let mut has_gguf = false;
-        let mut dir_has_legacy_py = false;
+        let mut legacy_loader_found = false;
 
         for entry in entries.flatten() {
             let p = entry.path();
@@ -1891,7 +1891,7 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
             if lower_name.ends_with(".py")
                 && (lower_name.starts_with("encoding_") || lower_name.starts_with("modeling_"))
             {
-                dir_has_legacy_py = true;
+                legacy_loader_found = true;
             }
             if has_ext_ci(&p, "g8d") {
                 all_g8d_files.push(p);
@@ -1907,7 +1907,7 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
             if candidate_manifest.is_file() {
                 return validate_sharded_manifest_for_v03_runner(
                     &candidate_manifest,
-                    dir_has_legacy_py,
+                    legacy_loader_found,
                 );
             }
         }
@@ -1945,7 +1945,7 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
         }
 
         for g8d_path in &target_g8d_files {
-            validate_single_g8d_file_for_v03_runner(g8d_path, dir_has_legacy_py)?;
+            validate_single_g8d_file_for_v03_runner(g8d_path, legacy_loader_found)?;
         }
         return Ok(());
     }
@@ -1959,7 +1959,7 @@ pub fn check_invram_runner_pack_compatibility(canonical_model: &Path) -> Result<
 
 fn validate_sharded_manifest_for_v03_runner(
     manifest_path: &Path,
-    dir_has_legacy_py: bool,
+    legacy_loader_found: bool,
 ) -> Result<(), String> {
     let manifest_name = manifest_path
         .file_name()
@@ -2046,7 +2046,7 @@ fn validate_sharded_manifest_for_v03_runner(
                 "Incompatible shard format (`{rel_raw}` in `{manifest_name}`): native invram-run v0.3.x requires G8D1 .g8d shards."
             ));
         }
-        validate_single_g8d_file_for_v03_runner(&canonical_shard, dir_has_legacy_py)?;
+        validate_single_g8d_file_for_v03_runner(&canonical_shard, legacy_loader_found)?;
     }
 
     Ok(())
@@ -2054,7 +2054,7 @@ fn validate_sharded_manifest_for_v03_runner(
 
 fn validate_single_g8d_file_for_v03_runner(
     path: &Path,
-    dir_has_legacy_py: bool,
+    legacy_loader_found: bool,
 ) -> Result<(), String> {
     let file_name = path
         .file_name()
@@ -2157,7 +2157,7 @@ fn validate_single_g8d_file_for_v03_runner(
         return Ok(());
     }
 
-    if dir_has_legacy_py {
+    if legacy_loader_found {
         return Err(format!(
             "Incompatible legacy pre-v0.3.0 .g8d pack (`{file_name}` is paired with legacy Python loaders and lacks a G8D1 header). Native Zero-Python invram-run v0.3.x requires G8D1 packs — for an 8 GB GPU today, load a 4B-8B GGUF / Ollama model, or download a compatible v0.3.x G8D1 pack from https://huggingface.co/InVRAM-Labs."
         ));
@@ -2728,7 +2728,7 @@ mod tests {
     fn ord031_free_vram_anchored_estimator_and_single_gpu_only_elastic_spill() {
         use tempfile::TempDir;
 
-        // 1. Verify `effective_unavailable_vram_mib` across 8 GB / 12 GB / 24 GB driver-carveout tiers
+        // 1. Verify `effective_unavailable_vram_mib` across 8 GB / 12 GB / 24 GB GPU memory tiers with driver reservations
         //    plus `free_vram_mib == 0` full-exhaustion accounting (`ORD-032`).
         let mk_gpu = |index: u32, total: u64, used: u64, free: u64| GpuTelemetry {
             index,
@@ -2972,8 +2972,7 @@ mod tests {
     }
 
     #[test]
-    fn ord035_runner_pack_compatibility_gate_blocks_legacy_and_corrupt_packs_before_elastic_spill()
-    {
+    fn ord035_reject_legacy_and_corrupt_packs_before_elastic_spill() {
         use std::io::Write;
         use tempfile::TempDir;
 
@@ -3077,7 +3076,7 @@ mod tests {
         )
         .expect("write traversal manifest");
 
-        // 4. Valid `G8D1` with public `PPA #1` keys `"__codebook__/vq1_g4d_256"` & `"__codebook__/vq1_g8d_256"`
+        // 4. Valid `G8D1` with supported codebook keys `"__codebook__/vq1_g4d_256"` & `"__codebook__/vq1_g8d_256"`
         //    (plus `"__codebook__/vq1_g2d_64"` & `"__codebook__/vq1_g4d_64"`), and valid sharded manifest.
         let valid_g8d1 = dir.path().join("valid-v035-8gb.g8d");
         let valid_nbytes = 4_096u64 * 1024 * 1024;

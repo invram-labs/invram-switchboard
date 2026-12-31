@@ -189,6 +189,33 @@ async fn wait_for_health(client: &reqwest::Client, url: &str) {
     panic!("timed out waiting for health endpoint: {url}");
 }
 
+#[test]
+fn release_notices_track_the_lockfile_and_both_archives() {
+    use invram_switchboard::gateway::updates::compute_file_sha256;
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let notices = fs::read_to_string(root.join("THIRD-PARTY-NOTICES.txt")).unwrap();
+    let digest = compute_file_sha256(&root.join("Cargo.lock")).unwrap();
+    assert!(notices.contains(&format!("Cargo.lock SHA-256  {digest}")));
+    for credit in [
+        "Axum Contributors",
+        "Tokio Contributors",
+        "Carl Lerche",
+        "LICENSE.httprouter",
+        "Julien Schmidt",
+        "Redistributions in binary form must reproduce",
+        "src/spin/LICENSE",
+        "LICENSE-UNICODE",
+    ] {
+        assert!(notices.contains(credit), "missing upstream notice {credit}");
+    }
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    assert!(workflow.contains("cp LICENSE README.md THIRD-PARTY-NOTICES.txt"));
+    assert!(workflow.contains(r#"Copy-Item "THIRD-PARTY-NOTICES.txt""#));
+    assert!(workflow.contains("z.read(member) == expected_bytes"));
+    assert!(workflow.contains("t.extractfile(member).read() == expected_bytes"));
+}
+
 /// Deterministic Phase 3 packaging, license, README receipt-honesty, and 3-OS workflow contract test.
 #[test]
 fn qa_phase3_packaging_and_release_metadata_contracts() {
@@ -7435,7 +7462,7 @@ async fn qa_ord031_free_vram_anchored_8_12_24gb_tiers() {
     assert_eq!(pf_codex_g8d.projected_total_mib, 12_368);
     assert_eq!(
         pf_codex_g8d.projected_free_mib, -80,
-        "driver carve-out (389 MiB) must never be counted as free VRAM (must be -80, NEVER +309)"
+        "driver reservation (389 MiB) must never be counted as free VRAM (must be -80, NEVER +309)"
     );
     assert_ne!(pf_codex_g8d.projected_free_mib, 309);
 
@@ -8118,7 +8145,7 @@ async fn qa_ord031_live_host_gpu_telemetry_preflight_invariant() {
 /// 1. `zero_free_mib_must_not_restore_driver_reserved_memory`: when `total_vram_mib = 8188` and
 ///    driver reserve is `389 MiB` (`used_vram_mib = 8188 - 389 - free`), transitioning from
 ///    `free_vram_mib = 1` (`1 - needed`) to `free_vram_mib = 0` MUST yield `-needed` (never restoring
-///    the `389 MiB` driver carve-out).
+///    the `389 MiB` driver reservation).
 /// 2. `independent_files_in_one_folder_should_be_separately_selectable`: unrelated `.g8d` files
 ///    (`Compass-3B.g8d`, `Compass-7B.g8d`, `Compass-32B.g8d`) in the same folder without shard
 ///    suffixes or a pack tokenizer stay separately selectable (`[512, 3200, 14500]`), matching
@@ -8926,7 +8953,7 @@ async fn qa_ord035_runner_format_compatibility_and_latest_app_status() {
 
     // =========================================================================
     // Part 1: Runner Format Compatibility Gate on 8,188 MiB RTX 4060
-    //         (897 MiB used, 6,903 MiB free -> 388 MiB driver carve-out)
+    //         (897 MiB used, 6,903 MiB free -> 388 MiB driver reservation)
     // =========================================================================
     let models_dir = ord028_safe_tempdir("sb-qa035-models-");
     let bin_dir = ord028_safe_tempdir("sb-qa035-bin-");

@@ -4532,7 +4532,7 @@
               <input id="rule-cascade-url" class="input input-mono" type="text" placeholder="http&#58;//127.0.0.1:18100/v1/decision (Mid-Layer /v1/decision or HTTP classifier; http&#58;// only)">
               <button id="use-native-decision-url-btn" type="button" class="btn btn-ghost btn-sm">Use Active Native Worker (/v1/decision)</button>
             </div>
-            <span class="field-hint">Leave empty for the default built-in &lt;50 &mu;s rule-based heuristic scorer (zero neural weights), or point to <span class="mono">http&#58;//127.0.0.1:18100/v1/decision</span> (Mid-Layer <span class="mono">/v1/decision</span> or compatible HTTP classifier returning calibrated confidence <span class="mono">p</span>; <span class="mono">http&#58;//</span> only &mdash; use Tailscale/SSH tunnel for remote; <span class="mono">https&#58;//</span> is rejected).</span>
+            <span class="field-hint">Leave empty for the built-in rule-based scorer. Native routing requires a compatible runtime and a model with a decision head. If the worker returns HTTP 501, clear the URL to use the built-in scorer. Example endpoint <span class="mono">http&#58;//127.0.0.1:18100/v1/decision</span> (Mid-Layer <span class="mono">/v1/decision</span> or compatible HTTP classifier returning calibrated confidence <span class="mono">p</span>; <span class="mono">http&#58;//</span> only &mdash; use Tailscale/SSH tunnel for remote; <span class="mono">https&#58;//</span> is rejected).</span>
           </div>
         </div>
 
@@ -8633,7 +8633,7 @@
           legend.appendChild(el('span', {
             className: 'legend-item',
             style: { color: 'var(--text-muted)' },
-            title: 'GPU driver/context carve-out reported by NVML (total - active used - allocatable free)'
+            title: 'Memory reserved by the GPU driver and context, as reported by NVML (total minus active usage and available memory)'
           }, [
             el('span', { text: 'Driver Reserve · ~' + Math.round(driverReserveMib) + ' MiB' })
           ]));
@@ -16152,7 +16152,7 @@
         'calibrated-cascade': {
           title: 'Cascade Routing: Built-in Heuristic Scorer vs. Optional HTTP Neural Classifier',
           what: 'Runs in two clear modes: (1) Default Built-in Rule-Based Heuristic Scorer (<50 us, zero neural weights) — deterministically scores keyword cues, tool-schema depth, strict JSON-mode, turn-count, and token-length penalties; or (2) Optional External HTTP Neural Classifier (' + 'http' + ':// only) — calls an attached single-pass neural decision head (with Two-Stop 15%-33% early peek -> 50% murky check, <= 67% cap, and T_cal >= 1.0 calibration floor) returning calibrated confidence p, and explicitly logs & tags built-in heuristic fallback if unavailable.',
-          useWith: 'Leave the endpoint blank for instant <50 us rule-based heuristic routing, or click "Use Active Native Worker (/v1/decision)" to point to Mid-Layer /v1/decision (' + 'http' + '://127.0.0.1:18100/v1/decision or compatible HTTP classifier; ' + 'http' + ':// only — use Tailscale or an SSH tunnel for remote servers; ' + 'https' + ':// is rejected) with the 25 ms (GPU 2-Stop) budget.'
+          useWith: 'Leave the endpoint blank for built-in routing. With a compatible runtime and a model with a decision head, click "Use Active Native Worker (/v1/decision)" to select Mid-Layer /v1/decision (' + 'http' + '://127.0.0.1:18100/v1/decision or compatible HTTP classifier; ' + 'http' + ':// only — use Tailscale or an SSH tunnel for remote servers; ' + 'https' + ':// is rejected) with the 25 ms (GPU 2-Stop) budget.'
         },
         'routing-log': {
           title: 'Queue Settings & Live Request Log',
