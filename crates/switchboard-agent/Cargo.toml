@@ -8,6 +8,8 @@ repository.workspace = true
 description = "InVRAM Switchboard Node Agent (:8089) - 3-OS GPU telemetry, worker supervision, providers, and transports"
 
 [dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
 switchboard-core = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }

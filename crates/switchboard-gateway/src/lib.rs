@@ -223,6 +223,7 @@ pub fn build_gateway_router_with_state(state: GatewayState) -> Router {
         .route("/api/app/quit", post(desktop_app::api_app_quit))
         .route("/api/check-updates", post(updates::check_updates))
         .route("/api/runtime/status", get(updates::runtime_status))
+        .route("/api/runtime/setup", post(updates::engine_setup))
         .route("/api/runtime/retry-pairing", post(updates::retry_runtime_pairing))
         .route("/api/updates/manifest", post(updates::updates_manifest))
         .route("/api/updates/apply", post(updates::apply_update))

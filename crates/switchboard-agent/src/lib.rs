@@ -21,6 +21,8 @@
 //! - Strict canonical `PathGuard` containment on allow-listed `model_dirs` / `engram_dirs`
 //! - Strict proxy path allow-list with `403 Forbidden` on disallowed paths and `404` on unknown workers
 
+pub mod engine_setup;
+pub mod installer;
 pub mod inventory;
 pub mod platform;
 pub mod port_pool;
@@ -376,6 +378,10 @@ fn build_router_with_state(state: AgentState) -> Result<Router, SwitchboardError
         .route("/agent/switch-engram", post(agent_switch_engram))
         .route("/agent/unload", post(agent_unload))
         .route("/agent/probe", post(agent_probe))
+        .route(
+            "/agent/runtime/setup",
+            post(engine_setup::setup).layer(axum::Extension(engine_setup::SetupSlot::default())),
+        )
         .route(
             "/agent/runtime",
             get(agent_runtime_status).post(agent_runtime_register),

@@ -14,7 +14,7 @@ the alternative texts does not change the choice its authors offer.
 
 1. Rust packages
 ----------------
-Cargo.lock SHA-256  f83e9ef72e22af6341dbb4cd521bbf1fb2c323ec5e8e52080a82a3492ca9f71c
+Cargo.lock SHA-256  2e47ba9935b3de4ad6320d2e2405fff549abc6bda1c5354e694a2975f8b05b0d
 
 anstream 1.0.1   [MIT OR Apache-2.0]
   LICENSE-APACHE   T001

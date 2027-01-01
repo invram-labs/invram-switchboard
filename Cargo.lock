@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "invram-switchboard"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "clap",
@@ -1037,11 +1037,12 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "switchboard-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "axum",
  "futures-util",
+ "hex",
  "http",
  "http-body-util",
  "libc",
@@ -1050,6 +1051,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "switchboard-core",
  "tempfile",
  "tokio",
@@ -1062,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "switchboard-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "getrandom 0.2.17",
@@ -1076,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "switchboard-gateway"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "bytes",

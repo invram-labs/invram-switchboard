@@ -3980,6 +3980,19 @@
         font-size: 11px;
       }
     }
+    #engine-setup-modal { z-index: 220; overflow-wrap: anywhere; }
+    #engine-setup-modal .drawer-body { line-height: 1.5; }
+    #engine-setup-modal .drawer-title { margin-top: 5px; }
+    #engine-setup-modal .drawer-foot { flex-shrink: 0; }
+    #engine-review { display: grid; gap: 14px; min-width: 0; }
+    #engine-review .mono { font-size: 12px; overflow-wrap: anywhere; }
+    #engine-review .meta-line, #engine-files { margin-top: 8px; }
+    #engine-consent, #engine-computer { color: var(--text-muted); }
+    #engine-setup-modal .btn { min-height: 36px; }
+    #engine-review summary { cursor: pointer; font-weight: 600; color: var(--cyan); }
+    #engine-license { white-space: pre-wrap; max-height: 26vh; margin: 10px 0 0; }
+    #welcome-native-setup { margin-top: 12px; padding: 12px; background: var(--cyan-soft); border-radius: 9px; }
+    #welcome-native-setup p { margin-bottom: 8px; }
   </style>
 </head>
 <body data-ui-mode="friendly">
@@ -3992,7 +4005,7 @@
           <span class="brand-wordmark">INVRAM</span>
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-product">Switchboard</span>
-          <span id="version-pill" class="badge badge-slate tabular">v0.1.1</span>
+          <span id="version-pill" class="badge badge-slate tabular">v0.1.2</span>
         </div>
         <div id="brand-tagline" class="brand-tagline">One place to run, manage, and switch all your local AI models. Connect your apps once. Use every GPU you own.</div>
       </div>
@@ -4129,6 +4142,16 @@
     <!-- TAB 1: My Models (Friendly) / GPUs & Models (Dev Mode) -->
     <main id="tab-panel-fleet" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-fleet">
       <section id="fleet-overview" class="tab-panel">
+        <div id="connected-engine-offer" class="banner" hidden role="status">
+          <div class="banner-copy">
+            <strong id="connected-engine-title"></strong>
+            <span class="banner-sub">Add the InVRAM engine to run .g8d models there. Other engines are ready to use independently.</span>
+          </div>
+          <div class="qs-actions">
+            <button type="button" class="btn btn-cyan btn-sm" id="connected-engine-install">Install Engine</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="connected-engine-dismiss">Not now</button>
+          </div>
+        </div>
         <!-- Warm 1-2-3 Beginner Welcome Empty State (Friendly Mode when 0 models loaded & 0 parked — ABOVE status hero per ORD-032) -->
         <div id="friendly-empty-welcome" class="welcome-panel friendly-only" hidden>
           <div class="section-head">
@@ -4155,7 +4178,7 @@
                 <p id="welcome-detected-copy" class="welcome-card-body">Choose any model already on your computer (Ollama, Magnitude, LM Studio, GGUF, or fast InVRAM .g8d packs).</p>
                 <div id="welcome-detected-models" class="welcome-model-list"></div>
                 <div id="welcome-native-setup" hidden>
-                  <p class="welcome-card-body" id="welcome-native-help">Native .g8d models need the InVRAM engine. Skip this for Ollama or a connected server.</p>
+                  <p class="welcome-card-body" id="welcome-native-help">Run .g8d models on this computer. Switchboard can download, verify and set up the engine for you. Other engines work independently.</p>
                   <button id="welcome-engine-btn" type="button" class="btn btn-cyan btn-sm" aria-describedby="welcome-native-help">Install Inference Engine</button>
                 </div>
               </div>
@@ -5789,6 +5812,42 @@
   <!-- Toast Host -->
   <div id="toast-host" class="toast-host" aria-live="polite"></div>
 
+  <div id="engine-setup-modal" class="modal-backdrop center-modal" hidden role="dialog" aria-modal="true" aria-labelledby="engine-setup-title" aria-describedby="engine-status">
+    <div class="drawer-sheet">
+      <div class="drawer-head">
+        <div>
+          <span class="section-eyebrow" id="engine-computer"></span>
+          <h2 class="drawer-title" id="engine-setup-title">InVRAM Inference Engine</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="engine-setup-modal" aria-label="Close engine setup">Close</button>
+      </div>
+      <div class="drawer-body">
+        <div id="engine-status" role="status" aria-live="polite"></div>
+        <div id="engine-review" hidden>
+          <div class="preflight-card">
+            <strong id="engine-version"></strong>
+            <div class="meta-line mono" id="engine-package"></div>
+            <details id="engine-files">
+              <summary>Download, destination and SHA-256</summary>
+              <div class="meta-line">Official download</div><div id="engine-url" class="mono"></div>
+              <div class="meta-line">Install on the selected computer</div><div id="engine-destination" class="mono"></div>
+              <div class="meta-line">Expected SHA-256</div><div id="engine-sha" class="mono"></div>
+            </details>
+          </div>
+          <details id="engine-terms">
+            <summary>InVRAM Free Local / Commercial Binary License</summary>
+            <pre class="code-pre" id="engine-license" tabindex="0"></pre>
+          </details>
+          <div class="field-hint" id="engine-consent"></div>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" id="engine-cancel" class="btn btn-ghost" data-close-modal="engine-setup-modal">Not now</button>
+        <button type="button" id="engine-confirm" class="btn btn-primary" hidden>Install Engine</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       'use strict';
@@ -6522,7 +6581,7 @@
                 last_heartbeat_ms: now,
                 status: {
                   node_id: 'local',
-                  version: '0.1.1',
+                  version: '0.1.2',
                   host: { os: 'linux', arch: 'x86_64', hostname: 'workstation', cpu_cores: 16, ram_total_mib: 65536, ram_free_mib: 44120 },
                   gpus: [
                     { index: 0, name: 'NVIDIA GeForce RTX 4090', total_vram_mib: 24576, used_vram_mib: 11240, free_vram_mib: 13336, temperature_c: 48, power_watts: 62.0, util_pct: 18, is_unified_memory: false }
@@ -6598,7 +6657,7 @@
                 last_heartbeat_ms: now,
                 status: {
                   node_id: 'lab-rig',
-                  version: '0.1.1',
+                  version: '0.1.2',
                   host: { os: 'linux', arch: 'x86_64', hostname: 'lab-rig', cpu_cores: 12, ram_total_mib: 32768, ram_free_mib: 22100 },
                   gpus: [
                     { index: 0, name: 'NVIDIA GeForce RTX 3060 12 GB', total_vram_mib: 12288, used_vram_mib: 4120, free_vram_mib: 8168, temperature_c: 44, power_watts: 32.0, util_pct: 12, is_unified_memory: false },
@@ -7164,6 +7223,12 @@
         if (!m || m.hidden) return;
         var i = dialogStack.findIndex(function (item) { return item.dialog === m; });
         m.hidden = true;
+        if (id === 'engine-setup-modal' && engineDialog) {
+          var previous = engineDialog;
+          engineDialog = null;
+          byId('engine-confirm').onclick = null;
+          previous.done(!!previous.ready);
+        }
         if (id === 'security-drawer-modal') {
           byId('drawer-approve-check').checked = false;
           syncDrawerApplyButtons();
@@ -7247,7 +7312,7 @@
           label.textContent = gpus
             ? 'Connected · ' + gpus + (gpus === 1 ? ' GPU detected' : ' GPUs detected')
             : 'Connected · No GPUs detected';
-          var v = state.health.version || '0.1.1';
+          var v = state.health.version || '0.1.2';
           ver.textContent = v.charAt(0) === 'v' ? v : ('v' + v);
           offlineBanner.hidden = true;
           if (bgReadyBadge) bgReadyBadge.hidden = workers !== 0 || !gpus;
@@ -7733,12 +7798,12 @@
 
         var payload = buildRecommendedDeployPayload(m, gpu0 ? gpu0.index : 0);
 
-        apiJson('/api/deploy?node_id=local', {
-          method: 'POST',
-          body: payload
-        }).then(function () {
-          toast('Ready! ' + payload.model_name + ' is now your active model.', 'ok');
-          refreshAll(true);
+        prepareEngines([{ nodeId: 'local', payload: payload }]).then(function (ready) {
+          if (!ready) return;
+          return apiJson('/api/deploy?node_id=local', { method: 'POST', body: payload }).then(function () {
+            toast('Ready! ' + payload.model_name + ' is now your active model.', 'ok');
+            refreshAll(true);
+          });
         }).catch(function (err) {
           toast('Could not quick-start ' + payload.model_name + ': ' + err.message, 'warn');
           openDeployDrawerWithModel('local', gpu0 ? gpu0.index : 0, m);
@@ -7832,7 +7897,7 @@
 
             if (fit.key === 'recommended') {
               btnClass = 'btn btn-cyan welcome-model-btn';
-              btnTitleText = 'Use ' + m.name;
+              btnTitleText = (m.provider === 'invram_native' && engineMissing('local') ? 'Install & Load ' : 'Use ') + m.name;
               badgeClass = 'badge badge-emerald';
               badgeText = '\u2605 Recommended \u00b7 ' + sizeHint;
               onBtnClick = function () {
@@ -8390,6 +8455,16 @@
           })
         ];
 
+        if (entry.online && !state.sampleMode) {
+          var needsEngine = engineMissing(nodeId);
+          var engine = state.runtimeStatusByNode[nodeId];
+          actions.unshift(el('button', {
+            type: 'button', className: needsEngine ? 'btn btn-cyan btn-sm' : 'btn btn-ghost btn-sm',
+            text: needsEngine ? 'Install Engine' : (engine && engine.installed ? 'Check Engine Updates' : 'Engine Setup'),
+            title: engineMachine(nodeId) + ' · ' + (engine ? engineStatusLabel(engine) : 'Check engine availability'),
+            onClick: function () { offerEngine(nodeId); }
+          }));
+        }
         if (nodeId !== 'local') {
           actions.push(el('button', {
             type: 'button',
@@ -10889,30 +10964,223 @@
         syncDeployDrawerModeVisibility();
       }
 
+      // A review is for exactly one agent. Closing the dialog cancels any pending
+      // model load, even if a previously approved download is still finishing.
+      var engineDialog = null;
+
+      function connectedEngineOffer(entry) {
+        var id = entry && entry.descriptor && entry.descriptor.node_id;
+        if (!id || id === 'local' || !entry.online || state.sampleMode) return;
+        var banner = byId('connected-engine-offer');
+        banner.dataset.node = id;
+        banner.hidden = true;
+        refreshRuntimeStatus(id, true).then(function (runtime) {
+          if (banner.dataset.node !== id || !runtime || !engineMissing(id)) return;
+          byId('connected-engine-title').textContent = 'Connected to ' + (entry.descriptor.name || id);
+          byId('connected-engine-install').onclick = function () { offerEngine(id); };
+          banner.hidden = false;
+        });
+      }
+
+      byId('connected-engine-dismiss').onclick = function () {
+        byId('connected-engine-offer').hidden = true;
+      };
+
+      function engineMachine(id) {
+        var name = getDeployNodeDisplayName(id);
+        return id === 'local' ? 'this computer' : (name === id ? name : name + ' (' + id + ')');
+      }
+
+      function engineMissing(id) {
+        var rt = state.runtimeStatusByNode[id];
+        return !!rt && (rt.readiness === 'missing' || rt.readiness === 'unusable');
+      }
+
+      function offerEngine(id, models) {
+        if (guardSampleMutation() || engineDialog) return Promise.resolve(false);
+        var modal = byId('engine-setup-modal');
+        var status = byId('engine-status');
+        var confirm = byId('engine-confirm');
+        var cancel = byId('engine-cancel');
+        var title = byId('engine-setup-title');
+        var machine = engineMachine(id);
+        var loading = models && models.length;
+        var resolve;
+        var result = new Promise(function (done) { resolve = done; });
+        var session = { done: resolve };
+        engineDialog = session;
+        byId('engine-computer').textContent = machine;
+        function request(action) {
+          return apiJson('/api/runtime/setup', { method: 'POST', body: { node_id: id, request: action } });
+        }
+        function showError(err) {
+          if (engineDialog !== session) return;
+          title.textContent = 'Engine setup needs attention';
+          status.textContent = err.message || 'Could not reach this computer. Check the connection and try again.';
+          status.className = 'status-err-inline';
+          byId('engine-review').hidden = true;
+          cancel.textContent = 'Close';
+          confirm.textContent = 'Check again';
+          confirm.hidden = false;
+          confirm.disabled = false;
+          confirm.onclick = preview;
+        }
+        function finish() {
+          if (engineDialog !== session) return;
+          session.ready = true;
+          closeModal(modal.id);
+        }
+        function installed() {
+          return refreshRuntimeStatus(id, true).then(function (rt) {
+            if (!rt || !rt.installed || rt.readiness !== 'connected') {
+              throw new Error('The agent did not confirm the engine is ready. Check this computer again.');
+            }
+            if (id === 'local') applyRuntimeStatusToDom(rt);
+            renderFleet(false);
+            toast('Engine ready on ' + machine + '.', 'ok');
+            finish();
+          });
+        }
+        function preview() {
+          title.textContent = 'InVRAM Inference Engine';
+          status.className = '';
+          status.textContent = 'Checking the official release for ' + machine + '…';
+          byId('engine-review').hidden = true;
+          byId('engine-files').open = byId('engine-terms').open = false;
+          confirm.hidden = true;
+          cancel.textContent = 'Not now';
+          var rt = state.runtimeStatusByNode[id];
+          if (id === 'local' && rt && rt.readiness === 'staged') {
+            status.textContent = 'The engine is already verified and saved. Pair it without downloading again.';
+            confirm.textContent = loading ? 'Pair & Load' : 'Retry Pairing';
+            confirm.disabled = false;
+            confirm.hidden = false;
+            confirm.onclick = function () {
+              confirm.disabled = true;
+              apiJson('/api/runtime/retry-pairing', { method: 'POST', body: {} }).then(installed).catch(showError);
+            };
+            return;
+          }
+          request({ action: 'preview' }).then(function (review) {
+            if (engineDialog !== session) return;
+            var item = review.candidate;
+            if (!item.can_apply) {
+              title.textContent = item.current_version ? 'Installed engine · ' + item.current_version : 'Engine unavailable';
+              status.textContent = item.note || 'There is no compatible release for this computer.';
+              cancel.textContent = 'Close';
+              if (loading && item.current_version && !item.update_available) {
+                confirm.hidden = false;
+                confirm.disabled = false;
+                confirm.textContent = 'Continue loading';
+                confirm.onclick = function () { confirm.disabled = true; installed().catch(showError); };
+              }
+              return;
+            }
+            if (!review.review_id || !review.license || !isValidSha256Hex(item.expected_sha256) || !isValidSha256Hex(review.license_sha256)) {
+              throw new Error('The release or license is missing verification details. Check again later.');
+            }
+            title.textContent = loading ? 'Install the engine to load ' + models.join(', ') :
+              (item.current_version ? 'Update the InVRAM engine' : 'Install the InVRAM engine');
+            status.textContent = 'Switchboard will download and verify the engine on ' + machine +
+              (loading ? ', then continue loading your selection.' : '. Running models will stay active.');
+            byId('engine-version').textContent = 'invram-run ' + (item.current_version ? item.current_version + ' → ' : '') + item.latest_version;
+            byId('engine-package').textContent = item.asset_name;
+            byId('engine-url').textContent = item.download_url;
+            byId('engine-destination').textContent = item.install_path;
+            byId('engine-sha').textContent = item.expected_sha256;
+            byId('engine-license').textContent = review.license;
+            confirm.textContent = loading ? 'Install & Load' : (item.current_version ? 'Update Engine' : 'Install Engine');
+            byId('engine-consent').textContent = 'Selecting “' + confirm.textContent + '” approves this download and accepts the engine license above.';
+            byId('engine-review').hidden = false;
+            confirm.hidden = false;
+            confirm.disabled = false;
+            confirm.onclick = function () {
+              if (confirm.disabled || engineDialog !== session || guardSampleMutation()) return;
+              confirm.disabled = true;
+              confirm.textContent = 'Installing…';
+              cancel.textContent = loading ? 'Close without loading' : 'Close';
+              status.textContent = 'Downloading, verifying SHA-256 and pairing on ' + machine + '. Closing this window lets the installation finish in the background.';
+              request({ action: 'install', review_id: review.review_id, expected_sha256: item.expected_sha256,
+                license_sha256: review.license_sha256, user_approved: true }).then(installed).catch(function (err) {
+                if (engineDialog === session) showError(err);
+                else toast('Engine setup on ' + machine + ' failed. ' + err.message, 'warn');
+              });
+            };
+          }).catch(showError);
+        }
+        preview();
+        openModal(modal.id);
+        return result;
+      }
+
+      // Resolve every native dependency before starting any item in a batch.
+      // Use a fresh status even if the user's selection was open for a long time.
+      async function prepareEngines(tasks) {
+        var groups = new Map();
+        tasks.forEach(function (task) {
+          if (task.payload.provider !== 'invram_native') return;
+          if (!groups.has(task.nodeId)) groups.set(task.nodeId, new Set());
+          groups.get(task.nodeId).add(task.payload.model_name);
+        });
+        for (var pair of groups) {
+          var id = pair[0];
+          var rt = await refreshRuntimeStatus(id, true);
+          if (rt && rt.installed && rt.readiness === 'connected') continue;
+          if (!rt || rt.readiness === 'unreachable') throw new Error('Cannot reach the agent on ' + engineMachine(id) + '. Reconnect this computer and try again.');
+          if (!await offerEngine(id, Array.from(pair[1]))) return false;
+        }
+        return true;
+      }
+
+      // Status probes stay inside the fleet. Release checks only run on a click.
+      var onlineEngineNodes = new Set();
+      function probeConnectedEngines() {
+        if (!state.gatewayReachable || state.sampleMode) return;
+        var online = new Set();
+        (state.fleet.nodes || []).forEach(function (entry) {
+          var id = entry.descriptor && entry.descriptor.node_id;
+          if (!id || !entry.online) return;
+          online.add(id);
+          if (id !== 'local' && !onlineEngineNodes.has(id)) {
+            refreshRuntimeStatus(id).then(function () { renderFleet(false); });
+          }
+        });
+        var banner = byId('connected-engine-offer');
+        if (!online.has(banner.dataset.node)) banner.hidden = true;
+        onlineEngineNodes = online;
+      }
+
       function syncWelcomeEngine() {
         byId('welcome-native-setup').hidden = !state.gatewayReachable || state.sampleMode
           || !state.runtimeStatus || state.runtimeStatus.installed !== false
-          || (state.runtimeStatus.readiness && state.runtimeStatus.readiness !== 'missing');
+          || (state.runtimeStatus.readiness && !engineMissing('local'));
       }
 
-      function refreshRuntimeStatus(nodeId) {
+      function refreshRuntimeStatus(nodeId, requireFresh) {
         var nid = nodeId || (byId('deploy-node-select') && byId('deploy-node-select').value) || 'local';
         if (!state.runtimeStatusByNode) state.runtimeStatusByNode = {};
         if (state.sampleMode || !state.gatewayReachable) {
+          if (requireFresh) return Promise.resolve(null);
           return Promise.resolve(state.runtimeStatusByNode[nid] || (nid === 'local' ? state.runtimeStatus : null));
         }
         return apiJson('/api/runtime/status?node_id=' + encodeURIComponent(nid)).then(function (rt) {
           if (rt) {
             state.runtimeStatusByNode[nid] = rt;
+            var banner = byId('connected-engine-offer');
+            if (banner.dataset.node === nid && !engineMissing(nid)) banner.hidden = true;
             if (nid === 'local') {
               state.runtimeStatus = rt;
               syncWelcomeEngine();
             }
-            syncDeployGpuPoolUI();
-            recomputePreflightOverlay();
+            if (!byId('deploy-drawer-modal').hidden && byId('deploy-node-select').value === nid) {
+              syncDeployGpuPoolUI();
+              recomputePreflightOverlay();
+              updateSubmitButtonLabel();
+            }
           }
           return rt;
         }).catch(function () {
+          if (requireFresh) return null;
           return state.runtimeStatusByNode[nid] || (nid === 'local' ? state.runtimeStatus : null);
         });
       }
@@ -11238,6 +11506,14 @@
         var mPath = byId('deploy-model-path') ? byId('deploy-model-path').value.trim() : '';
         var isAttach = isDeployAttachProvider(prov, mPath);
         var currentReplicas = isAttach ? 1 : getSelectedDeployReplicas();
+        var needsEngine = (hasCurrent && prov === 'invram_native' && engineMissing(byId('deploy-node-select').value || 'local')) ||
+          queue.some(function (q) { return q.payload.provider === 'invram_native' && engineMissing(q.nodeId); });
+        if (needsEngine) {
+          btn.textContent = 'Install & Load';
+          if (footStatus && byId('deploy-timeline-wrap').hidden) footStatus.textContent = 'Review the engine download before loading.';
+          return;
+        }
+        if (footStatus && footStatus.textContent === 'Review the engine download before loading.') footStatus.textContent = 'Ready to load';
         var distinctItems = queue.length + (hasCurrent ? 1 : 0);
         var totalModels = queuedInstances + (hasCurrent ? currentReplicas : 0);
 
@@ -13543,9 +13819,9 @@
         });
       }
 
-      byId('deploy-form').addEventListener('submit', function (ev) {
+      byId('deploy-form').addEventListener('submit', async function (ev) {
         ev.preventDefault();
-        if (guardSampleMutation()) return;
+        if (state.deployActivelySubmitting || guardSampleMutation()) return;
         syncEngineInputsToCanonical();
         var prov = byId('deploy-provider-select').value;
         var modelPath = byId('deploy-model-path').value.trim();
@@ -13678,11 +13954,25 @@
 
         if (tasks.length === 0) return;
 
-        archiveActiveDeployTimelineIfPresent();
-        state.deployActivelySubmitting = true;
         var submitBtn = byId('deploy-submit-btn');
         var queueAddBtn = byId('deploy-queue-add-btn');
         var footStatus = byId('deploy-foot-status');
+        state.deployActivelySubmitting = true;
+        submitBtn.disabled = true;
+        if (queueAddBtn) queueAddBtn.disabled = true;
+        var ready = false;
+        try {
+          ready = await prepareEngines(tasks) && !byId('deploy-drawer-modal').hidden;
+        } catch (err) {
+          toast(err.message, 'warn');
+        }
+        if (!ready) {
+          state.deployActivelySubmitting = false;
+          if (queueAddBtn) queueAddBtn.disabled = false;
+          updateSubmitButtonLabel();
+          return;
+        }
+        archiveActiveDeployTimelineIfPresent();
         byId('deploy-timeline-wrap').hidden = false;
         byId('deploy-test-wrap').hidden = true;
         clearEl(byId('deploy-timeline'));
@@ -14138,6 +14428,7 @@
           if (targetInp) targetInp.value = '';
           toast((resp && resp.message) || ('Connected ' + displayName + '!'), 'ok');
           closeModal('add-node-modal');
+          connectedEngineOffer(resp && resp.node);
           refreshAll(true);
         }).catch(function (err) {
           if (statusEl) {
@@ -14441,6 +14732,7 @@
             state.pendingConnectNodeName = null;
             toast('Connected "' + name + '"!', 'ok');
             closeModal('add-node-modal');
+            connectedEngineOffer(resp);
             byId('add-node-form').reset();
             refreshAll(true);
           })
@@ -15066,8 +15358,8 @@
         if (state.sampleMode) {
           var sampleManifest = {
             switchboard_audit: {
-              current_version: '0.1.1',
-              latest_version: '0.1.1',
+              current_version: '0.1.2',
+              latest_version: '0.1.2',
               update_available: false,
               release_url: 'https://invram.ai',
               sha256_sums: {},
@@ -15299,6 +15591,10 @@
               'data-can-apply': canApply ? 'true' : 'false',
               text: isRuntime ? (runtime && runtime.installed ? 'Update Inference Engine' : 'Install Inference Engine') : 'Update Switchboard',
               onClick: function () {
+                if (isRuntime) {
+                  offerEngine('local').then(function (ready) { if (ready) runSecurityManifestAudit(false); });
+                  return;
+                }
                 applyManifestCandidate({
                   target: target,
                   download_url: downloadUrl,
@@ -16959,7 +17255,11 @@
             toast('Live Switchboard Gateway connected — replaced Sample Preview.', 'ok');
           }
           // Local status only. GitHub checks always require a click.
-          if (firstConnection) refreshRuntimeStatus('local');
+          if (firstConnection) {
+            onlineEngineNodes.clear();
+            refreshRuntimeStatus('local');
+            probeConnectedEngines();
+          }
           renderHealthAndChrome();
         }).catch(function () {
           state.healthFailStreak = (state.healthFailStreak || 0) + 1;
@@ -16994,6 +17294,7 @@
           var data = results[0];
           if (!data) return;
           state.fleet = data;
+          probeConnectedEngines();
           renderHealthAndChrome();
           renderFailoverAlerts();
           renderFleet(!!force);
@@ -17052,6 +17353,7 @@
           state.pendingConnectNodeName = null;
           toast('Connected "' + matchedName + '"!', 'ok');
           closeModal('add-node-modal');
+          connectedEngineOffer(matched);
           var form = byId('add-node-form');
           if (form) form.reset();
         }
@@ -17258,7 +17560,7 @@
       byId('friendly-hero-add-btn').addEventListener('click', function () { openDeployDrawer(); });
       byId('friendly-hero-connect-pc-btn').addEventListener('click', openAddNodeModal);
       byId('welcome-engine-btn').addEventListener('click', function () {
-        runSecurityManifestAudit(true);
+        offerEngine('local');
       });
       byId('welcome-server-btn').addEventListener('click', function () {
         openDeployDrawer('local');
@@ -17344,7 +17646,22 @@
       byId('retry-live-btn').addEventListener('click', function () { refreshAll(true); });
 
       byId('fleet-add-node-btn').addEventListener('click', openAddNodeModal);
-      byId('refresh-fleet-btn').addEventListener('click', function () { refreshAll(true); });
+      // A different dashboard can install an engine on one of these computers.
+      // Refresh local status only. Never contact GitHub on focus or fleet refresh.
+      function refreshConnectedEngines() {
+        if (!state.gatewayReachable || state.sampleMode || engineDialog) return;
+        var checks = (state.fleet.nodes || []).filter(function (entry) {
+          return entry.online && entry.descriptor && entry.descriptor.node_id;
+        }).map(function (entry) { return refreshRuntimeStatus(entry.descriptor.node_id); });
+        Promise.all(checks).then(function () { renderFleet(false); });
+      }
+      byId('refresh-fleet-btn').addEventListener('click', function () {
+        refreshAll(true);
+        refreshConnectedEngines();
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') refreshConnectedEngines();
+      });
       byId('refresh-routing-btn').addEventListener('click', function () {
         refreshRouting().then(function () { renderRoles(true); });
       });

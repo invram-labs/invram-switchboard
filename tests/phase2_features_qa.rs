@@ -6091,3 +6091,191 @@ async fn qa_ord020_compiled_switchboard_mcp_subprocesses() {
         );
     }
 }
+/// Exercise the actual authenticated agent, curl, SHA verification, and the
+/// native --version probe. The gateway and other machine must remain unpaired.
+#[tokio::test]
+async fn engine_setup_binds_approval_and_verified_release_to_one_agent() {
+    use invram_switchboard::gateway::updates::{compute_file_sha256, current_platform_target};
+    let _guard = env_lock().lock().await;
+    let temp = tempfile::tempdir().unwrap();
+    let install = temp.path().join("runtime");
+    let _dir = EnvVarGuard::set("SWITCHBOARD_RUNTIME_INSTALL_DIR", &install);
+    let _loopback = EnvVarGuard::set("SWITCHBOARD_ALLOW_LOOPBACK_UPDATE_TEST", "1");
+    let asset = format!(
+        "invram-run-{}{}",
+        current_platform_target(),
+        std::env::consts::EXE_SUFFIX
+    );
+    let license = "QA engine license";
+    let digest = |name: &str, bytes: &[u8]| {
+        let path = temp.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        compute_file_sha256(&path).unwrap()
+    };
+    let file_sha = digest("fixture", versioned_runtime());
+    let license_sha = digest("license", license.as_bytes());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let downloads = requests.clone();
+    let port = Arc::new(OnceLock::<u16>::new());
+    let service_port = port.clone();
+    let bad_license = Arc::new(AtomicBool::new(true));
+    let tamper = bad_license.clone();
+    let release = Router::new().route("/release",get(move || {
+        let base = format!("http://127.0.0.1:{}",service_port.get().unwrap());
+        let data = json!({"tag_name":"v0.3.0-qa-verified","assets":[
+            {"name":asset, "browser_download_url":format!("{base}/engine"),"digest":format!("sha256:{file_sha}")},
+            {"name":"LICENSE","browser_download_url":format!("{base}/terms"),"digest":format!("sha256:{license_sha}")}
+        ]});
+        async move { Json(data) }
+    })).route("/terms",get(move || {
+        let text = if tamper.load(Ordering::SeqCst) { "Different license" } else {license};
+        async move { text }
+    })).route("/engine", get(move || {
+        let index=downloads.fetch_add(1,Ordering::SeqCst);
+        async move { if index==0 { b"corrupt".as_slice() } else { versioned_runtime() } }
+    }));
+    let (p, _release) = spawn_router(release).await;
+    port.set(p).unwrap();
+    let _source = EnvVarGuard::set(
+        "SWITCHBOARD_RUNTIME_UPDATE_URL",
+        format!("http://127.0.0.1:{p}/release"),
+    );
+    let agent = |token| {
+        build_agent_router(AgentServerConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            bearer_token: token,
+            token_file: None,
+            model_dirs: vec![],
+            engram_dirs: vec![],
+            invram_bin: None,
+        })
+        .unwrap()
+    };
+    let token = generate_bearer_token_hex().unwrap();
+    let (local, _local) = spawn_router(agent(None)).await;
+    let (remote, _remote) = spawn_router(agent(Some(token.clone()))).await;
+    let gw = build_gateway_router(gw_config(format!("http://127.0.0.1:{local}"), 8088));
+    let (gateway, _gw) = spawn_router(gw).await;
+    let base = format!("http://127.0.0.1:{gateway}/api");
+    let client = reqwest::Client::new();
+    let remote_url = format!("http://127.0.0.1:{remote}");
+    let preview = json!({"action":"preview"});
+    assert_eq!(
+        client
+            .post(format!("{remote_url}/agent/runtime/setup"))
+            .json(&preview)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let connected: NodeFleetEntry = client
+        .post(format!("{base}/nodes"))
+        .json(&json!({
+            "name":"Studio","endpoint_url":remote_url,"transport":"lan","bearer_token":token
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let node = connected.descriptor.node_id;
+    let send = |id: &str, request: &serde_json::Value| {
+        client
+            .post(format!("{base}/runtime/setup"))
+            .json(&json!({"node_id":id,"request":request}))
+            .send()
+    };
+    assert_eq!(
+        send("", &preview).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(
+            &node,
+            &json!({"action":"preview","download_url":"https://invalid.example/"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        send(&node, &preview).await.unwrap().status(),
+        StatusCode::BAD_GATEWAY
+    );
+    bad_license.store(false, Ordering::SeqCst);
+    let reviewed: serde_json::Value = send(&node, &preview)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reviewed["license"], license);
+    assert_eq!(reviewed["candidate"]["can_apply"], true);
+    // A second dashboard can inspect this agent without revoking the first
+    // review. After either approval succeeds, both reviews must be stale.
+    let second: serde_json::Value = send(&node, &preview).await.unwrap().json().await.unwrap();
+    assert_ne!(second["review_id"], reviewed["review_id"]);
+    let mut approval = json!({"action":"install","user_approved":false,"review_id":reviewed["review_id"],
+        "expected_sha256":reviewed["candidate"]["expected_sha256"],"license_sha256":reviewed["license_sha256"]});
+    assert_eq!(
+        send(&node, &approval).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    approval["user_approved"] = json!(true);
+    for key in ["review_id", "expected_sha256", "license_sha256"] {
+        let mut mismatch = approval.clone();
+        mismatch[key] = json!("0".repeat(64));
+        assert_eq!(
+            send(&node, &mismatch).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+    }
+    assert_eq!(
+        send("local", &approval).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    assert!(!install.exists());
+    assert_eq!(
+        send(&node, &approval).await.unwrap().status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(std::fs::read_dir(&install).unwrap().count(), 0);
+    let result: serde_json::Value = send(&node, &approval)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result["installed"], true);
+    assert_eq!(result["version"], "invram-run 0.3.0-qa-verified");
+    assert_eq!(
+        send(&node, &approval).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    approval["review_id"] = second["review_id"].clone();
+    assert_eq!(send(&node, &approval).await.unwrap().status(), StatusCode::CONFLICT);
+    let current: serde_json::Value = send(&node, &preview).await.unwrap().json().await.unwrap();
+    assert_eq!(current["candidate"]["can_apply"], false);
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+    let local: serde_json::Value = client
+        .get(format!("{base}/runtime/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(local["installed"], false);
+}

@@ -28,7 +28,7 @@ Connect your apps once. Run InVRAM, Ollama, llama.cpp, vLLM, and LM Studio side 
 | **Two-Stop Cascade Routing & Zero-JSON-Error Sanitizer** | Optional **Two-Stop Single-Pass Cascade Routing** (`Stop 1 @ 15%–33% [Layer 4–12]` early exit when `p >= 0.85` -> `Stop 2 @ 50% [Layer 14–18, <= 67% ceiling]` only on murky prompts) auto-escalating low-confidence requests from the Fast local tier to the Heavy/remote tier and waking sleeping/parked escalation slots cleanly. Ships a **Built-in Rule-Based Heuristic Scorer** (`0` extra VRAM, `<50 µs`, zero neural weights) by default plus an **Optional External HTTP Neural Classifier (`http://`)** — including **Mid-Layer `POST /v1/decision`** when the runtime supports the endpoint and the model has a compatible decision head (1-click **`Use Active Native Worker (/v1/decision)`** helper, `1..=250 ms` budget, `T_cal >= 1.0` calibration floor, explicit warning + routing-feed fallback provenance when unreachable). Non-streaming `json_object`/`json_schema` completions also pass through a non-destructive **Zero-JSON-Error sanitizer** stripping stray `<think>...</think>` blocks and outer ```` ```json ```` fences only when valid JSON results. |
 | **Exclusive Native `.g8d` Controls** | Paired with `invram-run`, unlocks on-card **Multi-Model GPU Packing** (`+ Pack Replica` with least-busy + round-robin load balancing), **`0 MiB` GPU VRAM Engram cartridges** (`--engram-mode ram|nvme|auto`, including per-prompt **Auto-Engram** gating on `invram-run v0.3.6+`), **`--max-seq-len auto`** (`--ctx auto`) dynamic KV sizing alongside live **MTP** toggle & **`4K..1M` KV** context resize with Grace Queue protection, and zero-VRAM **`--park` (`Park / Wake`)** auto-wake on incoming requests. |
 | **Named Hot-Swap Profiles & KV Pre-Warm** | 1-click **`Pause & Free GPUs`** (`0`-worker empty GPU state) and **`Resume`**, plus named workstation profiles (e.g. `Coding` <-> `Video Editing`). Sticky **`"Checkpoint Context to Resume later?"`** toggle captures bounded slot prefixes and fires silent concurrent GPU KV prefix pre-warm on resume — and immediately wipes all stored prefixes from memory and disk (`0`-retention) when toggled off. |
-| **On-demand updates and engine installation** | Switchboard checks GitHub releases only on request. The installer shows the matching file, SHA-256, destination, and a command preview. It requires approval, verifies the download and checks archive entries before installation. Native bundles keep their companion files. |
+| **Engine setup on each computer** | For native `.g8d` models, choose **Install & Load**. The selected computer verifies the official package and license, installs the engine, and continues the same load. Each computer has its own **Check Engine Updates** button. |
 
 ---
 
@@ -36,19 +36,19 @@ Connect your apps once. Run InVRAM, Ollama, llama.cpp, vLLM, and LM Studio side 
 
 ### 1. Run Switchboard
 
-The [v0.1.1 downloads](https://github.com/invram-labs/invram-switchboard/releases) cover **Linux x86_64** and **experimental Windows x64**. Download the archive for your computer and `SHA256SUMS.txt`. Compare the archive's SHA-256 with its entry before extracting it. If the values differ, discard the file.
+The engine setup instructions and filenames below are for **v0.1.2**. Use the matching build on each computer. Check [Releases](https://github.com/invram-labs/invram-switchboard/releases) for published builds or build from source. For **Linux x86_64** and **experimental Windows x64**, get the archive for your computer and `SHA256SUMS.txt`. Compare the archive's SHA-256 with its entry before extracting it. If the values differ, discard the file.
 
 #### Linux `x86_64`
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf invram-switchboard-v0.1.1-linux-x86_64.tar.gz
+tar -xzf invram-switchboard-v0.1.2-linux-x86_64.tar.gz
 ./switchboard
 ```
 
 #### Build from source on Linux or macOS
 
-Linux ARM64 (`aarch64`), Apple Silicon and Intel Mac users need a source build for v0.1.1. Install a current stable Rust toolchain and the system linker for your platform. The locked dependencies require Rust **1.89 or newer**. The Linux build was tested with **Rust 1.101.0**. Run these commands from the source checkout.
+Linux ARM64 (`aarch64`), Apple Silicon and Intel Mac users need a source build for v0.1.2. Install a current stable Rust toolchain and the system linker for your platform. The locked dependencies require Rust **1.89 or newer**. The Linux build was tested with **Rust 1.101.0**. Run these commands from the source checkout.
 
 ```bash
 rustc --version
@@ -61,8 +61,8 @@ cargo build --release --locked --bin switchboard
 > Switchboard compiles natively for Windows `x64` (`switchboard.exe`, including Win32 Job Object worker supervision, dynamic `nvml.dll` telemetry, and native OpenSSH/Tailscale support), but release archives have not yet been validated on a live physical Windows GPU workstation.
 
 ```powershell
-Get-FileHash invram-switchboard-v0.1.1-win64-x86_64-experimental.zip -Algorithm SHA256
-Expand-Archive invram-switchboard-v0.1.1-win64-x86_64-experimental.zip -DestinationPath .\switchboard
+Get-FileHash invram-switchboard-v0.1.2-win64-x86_64-experimental.zip -Algorithm SHA256
+Expand-Archive invram-switchboard-v0.1.2-win64-x86_64-experimental.zip -DestinationPath .\switchboard
 .\switchboard\switchboard.exe
 ```
 
@@ -74,8 +74,12 @@ Start with any of these options and add more as you go.
 
 - **Use an existing server.** Leave Ollama, LM Studio, or another server running and select **Connect a Running Server**.
 - **Load a local model.** Select **Add a Model** and choose the model and its engine.
-- **Add native `.g8d` support.** In **My Models**, select **Install Inference Engine**. Review the download, SHA-256, and destination, check the confirmation box, then select **Install Inference Engine**. Switchboard verifies the file before installation and remembers the engine on restart. The separate engine and model licenses apply.
-- **Use another computer.** Select **Connect Another Computer** to use its models, even if this computer has no GPU.
+- **Add native `.g8d` support.** Select **Install Inference Engine** on the welcome screen or pick a model and choose **Install & Load**. Review the computer, package, install location, SHA-256 and engine license. Confirm once to install. Switchboard checks the engine version and continues your load with the same model, GPU and settings. Canceling leaves your selection in place.
+- **Use another computer.** Choose **Connect Another Computer**, then **Install Engine** on its card if needed. Setup runs on that computer. It needs Switchboard v0.1.2 or later, internet access to GitHub, `curl`, and an archive extractor. For an offline machine, copy the verified engine bundle there and start its agent with `--invram-bin` pointing to the executable. An existing agent from an older version needs an upgrade before it can install remotely.
+
+##### Run Switchboard on two computers
+
+You can open a separate dashboard on each computer, or control both from one dashboard. Each computer running native `.g8d` models needs one engine installation. A computer that only controls another machine can skip engine setup. If one dashboard installs the engine, select **Refresh** in the other to see the change. Running Switchboard on two computers does not pool their GPU memory.
 
 ##### Use Ollama for code and InVRAM for chat
 
@@ -85,7 +89,9 @@ Start with any of these options and add more as you go.
 
 #### Check for updates
 
-**Check for Updates** runs on demand. If a release has no matching build, Switchboard explains why installation is unavailable. Use a supported computer or build Switchboard from source.
+Use **Check Engine Updates** on a computer’s card to compare its installed engine against the latest compatible release. Select **Update Engine** to approve a newer version. Running models stay active. New loads use the newly paired engine. An explicit `--invram-bin` or `SWITCHBOARD_INVRAM_BIN` still takes priority when the agent restarts.
+
+**Check for Updates** checks Switchboard and the local engine. Startup checks connected computers for existing engines without contacting GitHub. Only a setup or update request fetches release information. The engine package downloads after approval. If your platform has no compatible release, you can still use other engines.
 
 #### Useful CLI subcommands and flags
 
